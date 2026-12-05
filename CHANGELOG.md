@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0
 
 Seeded from nerves_system_rock_4d v0.2.5.
 
@@ -20,5 +20,3 @@ Seeded from nerves_system_rock_4d v0.2.5.
   and `expand-data` refuses a disk whose value differs from the layout its
   `ops.fw` was built with (a product overriding the partition sizes).
 - Documented the measured hardware status and the MaskROM `db` settle wait.
-
-Not yet run on the board: the `eth0` MAC hook and the `bcmdhd` removal.
