@@ -14,6 +14,16 @@ slot, automatic rollback of an unvalidated slot and manual revert all
 work. See [Hardware support](#hardware-support) for what has and has not
 been exercised.
 
+![reComputer RK3576 IO Board, top and bottom view](assets/recomputer-rk3576-mainboard.webp)
+
+In the picture: the Maskrom button is the BOOT key held at power-on for the
+MaskROM flash, and the USB Type-C port is the OTG port cabled to the
+flashing host. The 4-pin cooling fan interface is the `pwm-fan` header, and
+the CR2032 holder is the RTC backup battery. The RK1820 card sits in the
+M.2 slot and is not supported; its fan lead goes to the always-on 12 V
+power connector, so that fan runs whenever the board has power and the
+system cannot control it.
+
 ## Which board this is
 
 This system is for the **module** kit: an RK3576 eMMC SoM plugged into the
@@ -33,9 +43,9 @@ for the absence of SPI NOR and for a single Ethernet port instead.
 
 The RK3576 BootROM tries eMMC, then the SD card, then USB MaskROM. The
 eMMC SoM has no SPI NOR (the footprint is unpopulated), so the whole boot
-chain lives on the eMMC. The IO board's BOOT key straps the board into
-MaskROM. The BootROM always runs first, so a bad write to the eMMC is
-always recoverable over USB.
+chain lives on the eMMC. The IO board's BOOT key (the Maskrom button)
+straps the board into MaskROM. The BootROM always runs first, so a bad
+write to the eMMC is always recoverable over USB.
 
 ```
 BootROM (eMMC -> SD -> USB MaskROM)
@@ -165,7 +175,7 @@ Measured on one board running this system.
 | EEPROM | Yes | AT24 at `/sys/bus/i2c/devices/2-0050/eeprom`: bytes 0-29 `rk35xx01A0SN` + serial, then at offset 32 the MAC as ASCII, e.g. `2C:F7:F1:xx:xx:xx` |
 | Watchdog | Partial | Synopsys DesignWare via `nerves_heart`, 44 s timeout. Applications must complete the heart init handshake or heart reboots the board. Only the handshake was tested; a watchdog-forced reset was not |
 | Crash logs (pstore) | Yes | A forced panic (`echo c > /proc/sysrq-trigger`, `kernel.panic` = 10) rebooted back to the same slot, SSH was open again 24 s after it dropped, and `/sys/fs/pstore/dmesg-ramoops-0` held the panic log: ramoops survives a warm reset |
-| Fan | Yes | `pwm-fan`: PWM 255 gives 9662 rpm, 128 gives 5566 rpm, 0 stops it; the thermal governor spins it by itself under load |
+| Fan | Yes | The 4-pin cooling fan header, `pwm-fan`: PWM 255 gives 9662 rpm, 128 gives 5566 rpm, 0 stops it; the thermal governor spins it by itself under load |
 | Thermals | Yes | Idle 30.5 C; 8 cores busy for 2 min 40.7 C with no throttling (big cores stay at 2208 MHz) |
 | User LED | Yes | `user-led` with the heartbeat trigger |
 | HDMI | Untested | Kernel framebuffer console on `tty1`; a KMS application takes the display over |
@@ -177,7 +187,7 @@ Measured on one board running this system.
 | RGA / MPP | Untested | The vendor kernel carries the RGA driver; no MPP userspace is built here |
 | PCIe M.2 M-key | No | With the RK1820 accelerator card seated the link does not come up ("PCIe Link Fail, LTSSM is 0x3") |
 | Cameras / CSI | Not supported | Camera sensor drivers are not built |
-| RK1820 accelerator | Not supported | No endpoint-mode kernel support or firmware in this system |
+| RK1820 accelerator | Not supported | No endpoint-mode kernel support or firmware in this system. The card's fan lead plugs into the always-on 12 V connector, so that fan is not under system control |
 
 ### Ethernet MAC
 
@@ -253,7 +263,7 @@ not apply. The sequence below flashed a board end to end.
    fwup -a -d recomputer.img -t complete -i <firmware>.fw
    ```
 
-2. Hold the BOOT key on the IO board while applying power, with the Type-C
+2. Hold the Maskrom (BOOT) button on the IO board while applying power, with the Type-C
    OTG port connected to the host. The board enumerates as `2207:350e`.
 
 3. Flash:

@@ -102,6 +102,7 @@ defmodule NervesSystemRecomputerRk3576.MixProject do
 
   defp package_files do
     [
+      "assets",
       "fwup_include",
       "linux",
       "package",
