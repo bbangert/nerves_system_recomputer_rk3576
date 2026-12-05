@@ -130,8 +130,12 @@ LBA 2654208  +-------------------------------+  1296 MiB
 `data` is marked `expand`: fwup grows it to the end of the disk when it
 writes a device directly. An image file, as used for the MaskROM flash
 below, keeps the 512 MiB minimum, and the kernel then logs "GPT: Alternate
-GPT header not at the end of the disk"; nothing in the base grows the
-partition afterwards.
+GPT header not at the end of the disk". The base does not grow it itself:
+the `expand-data` task in `ops.fw` (`/usr/share/fwup/ops.fw`) rewrites the
+GPT to the real disk size, writing only LBA 0-33 and the backup GPT at the
+tail, and a product runs it on first boot, then reboots and runs
+`resize2fs /dev/rootdisk0p5`. It refuses a disk without this system's slot
+metadata in the env.
 
 ## Hardware support
 

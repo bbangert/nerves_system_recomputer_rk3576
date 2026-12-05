@@ -13,6 +13,9 @@ Seeded from nerves_system_rock_4d v0.2.5.
   which calls `wq9201s-load`. A product layer overriding the hook must call
   it.
 - Added `memtester`.
+- Added the `expand-data` task to `fwup-ops.conf`: it rewrites the GPT to
+  the real disk size so the data partition fills the eMMC after a raw image
+  write. The `gpt` definition moved to `fwup_include/fwup-common.conf`.
 - Documented the measured hardware status and the MaskROM `db` settle wait.
 
 Not yet run on the board: the `eth0` MAC hook and the `bcmdhd` removal.
