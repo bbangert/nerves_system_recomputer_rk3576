@@ -28,8 +28,7 @@ plus `emmc.fragment`; binman packs the DDR-init TPL and BL31 from `rkbin/`
 
 There is no U-Boot board support for this SoM. The generic RK3576 DT has the
 eMMC, the SD card and USB OTG but no PMIC or regulators, and relies on the
-RK806's power-on rails. Nobody is known to have booted mainline U-Boot on
-this SoM before.
+RK806's power-on rails. It boots this SoM anyway, first try.
 
 `emmc.fragment`:
 
@@ -146,6 +145,7 @@ Debian's package predates it.
 
 ```sh
 rkdeveloptool db rk3576_spl_loader_v1.09.108.bin   # RAM only, writes nothing
+sleep 10; rkdeveloptool ld                         # wait for re-enumeration
 rkdeveloptool cs 1                                 # 1 = eMMC (2 = SD, 9 = SPI NOR)
 rkdeveloptool wl 0 recomputer.img                  # whole image (fwup complete), or:
 rkdeveloptool wl 64 idbloader.img                  # just the loader
@@ -153,11 +153,16 @@ rkdeveloptool wl 16384 u-boot.itb
 rkdeveloptool rd                                   # reset
 ```
 
+The device re-enumerates after `db`: a `cs 1` sent 2 s later failed with
+`ERR_DEVICE_WRITE_FAILED` and wrote nothing. Wait about 10 s and run `ld`
+until the device is listed again.
+
 `rl` read-back with this loader is valid only below LBA 65536 (32 MiB):
 beyond it the loader returns 0xCC with success, and a transfer that crosses
 the boundary is filler entirely. Keep read windows well below it (`rl 0
-32768` covers GPT, both loader images and the env). The rootfs and data
-partitions cannot be verified this way.
+32768` covers GPT, both loader images and the env). Writes are not limited
+(a full image matched by sha256 from Linux afterwards), but the rootfs and
+data partitions cannot be verified by read-back this way.
 
 The boot ROM always runs first, so a bad loader write is always recoverable
 this way.
