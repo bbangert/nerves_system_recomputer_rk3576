@@ -119,7 +119,7 @@ LBA 2654208  +-------------------------------+  1296 MiB
 | --- | --- | --- | --- | --- |
 | MBR + GPT | 0 | 0 | 34 sectors | protective MBR + primary GPT |
 | `idbloader.img` | 64 | 32 KiB | up to 992 KiB | DDR init + SPL (raw) |
-| p1 `env` | 2048 | 1 MiB | 1 MiB | Nerves U-Boot env in the first 128 KiB (LBA 2048-4095) |
+| p1 `env` | 2048 | 1 MiB | 1 MiB | LBA 2048-4095; the Nerves U-Boot env is its first 128 KiB (LBA 2048-2303) |
 | unused | 4096 | 2 MiB | 6 MiB | LBA 4096-16383 |
 | `u-boot.itb` | 16384 | 8 MiB | up to 8 MiB | U-Boot proper + BL31 (raw) |
 | p2 `bootfs` (FAT) | 32768 | 16 MiB | 256 MiB | `Image.a/b`, per-slot dtbs, `extlinux/` |
