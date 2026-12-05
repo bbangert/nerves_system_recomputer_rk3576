@@ -26,9 +26,11 @@ WQ9201S_MODULE_MAKE_OPTS = \
 	CONFIG_WQ_WLAN_USB=n
 
 # The driver requests every file by bare name, so they all live directly in
-# /lib/firmware. The settings file comes from configs/, not from the source
-# tree's copy: only the former sets fw_sys=5 (BT firmware download) and the
-# single-antenna ant_mode/coex_ant_mode Seeed ships.
+# /lib/firmware. The settings file comes from configs/, the one Seeed ships
+# on this board, not from the source tree's copy. Both set fw_sys=5 (BT
+# firmware download); configs/ differs in ant_mode=2 and coex_ant_mode=2
+# (the source copy has 0), max_support_ba_bitmap=256, and quieter
+# wq_dbg_lv/stats_dump_interval.
 define WQ9201S_INSTALL_TARGET_CMDS
 	mkdir -p $(TARGET_DIR)/lib/firmware
 	$(INSTALL) -m 0644 $(@D)/$(WQ9201S_DKMS_DIR)/firmwares/*.bin \

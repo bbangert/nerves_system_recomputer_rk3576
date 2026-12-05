@@ -93,7 +93,7 @@ defmodule NervesSystemRecomputerRk3576.MixProject do
   defp package do
     [
       files: package_files(),
-      licenses: ["GPL-2.0-only", "GPL-2.0-or-later", "CC-BY-4.0"],
+      licenses: ["GPL-2.0-only", "GPL-2.0-or-later"],
       links: %{
         "GitHub" => @source_url
       }

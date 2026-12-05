@@ -15,8 +15,6 @@ CONFIG_ENV_MMC_EMMC_HW_PARTITION=0
 CONFIG_ENV_OFFSET=0x100000
 CONFIG_ENV_SIZE=0x20000
 # CONFIG_ENV_REDUNDANT is not set
-# The boot counter in uboot.env.
-CONFIG_CMD_SETEXPR=y
 # `env info -d` lets the boot script refuse to save a default environment.
 CONFIG_CMD_NVEDIT_INFO=y
 # Nobody can reach a prompt (no serial console): boot without polling the

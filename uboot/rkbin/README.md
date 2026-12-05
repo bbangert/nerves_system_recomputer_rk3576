@@ -11,10 +11,11 @@ Source: https://github.com/rockchip-linux/rkbin. License: `LICENSE` (also
   build (`DDR fcb0cfd52f cym 24/10/09-19:36:03,fwver: v1.08`). From commit
   `57296ad286255d98a3d409036a4b8560b6013b7d` ("rk3576: ddr: update to v1.08
   20241009"), git blob `2964568b078d9802dbc7c63979b336e8494bf55a`.
-- **DDR v1.13** is kept for a later comparison on this board; it is not
-  built in. From commit `14ece058efc139853642663800d86ed468923115`. v1.12
-  and older mis-sized a 6 GB ROCK 4D (row_3_4 with the second chip select
-  high); v1.13 fixed that.
+- **DDR v1.13 is not used by the build.** It stays in the tree so this board
+  can be tried on it later by changing `ROCKCHIP_TPL`: it is the newer blob,
+  proven with mainline U-Boot on the ROCK 4D, where v1.12 and older mis-sized
+  a 6 GB part (row_3_4 with the second chip select high). From commit
+  `14ece058efc139853642663800d86ed468923115`.
 - **BL31 v1.24** and `LICENSE` are from commit
   `ecb4fcbe954edf38b3ae037d5de6d9f5bccf81f4`, the BL31 proven with mainline
   U-Boot on the RK3576 (ROCK 4D). The factory image runs v1.20 under a

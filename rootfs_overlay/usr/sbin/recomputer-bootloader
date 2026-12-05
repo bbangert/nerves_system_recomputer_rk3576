@@ -29,11 +29,16 @@ sectors() {
     echo $((size / 512))
 }
 
-# O_DIRECT both ways: a read through the page cache could compare against
-# what was just written instead of what the eMMC holds.
+# A read through the page cache could compare against what was just written
+# instead of what the eMMC holds. Busybox dd only page-aligns its buffer, as
+# O_DIRECT needs, for bs >= the page size, and on EINVAL it silently drops
+# O_DIRECT; so it reads whole 4 KiB blocks (both LBAs are multiples of 8),
+# and the page cache is dropped first in case O_DIRECT was refused anyway.
 read_disk() {
-    dd if="$DEV" of="$3" bs=512 skip="$1" count="$2" iflag=direct 2>/dev/null ||
+    echo 1 >/proc/sys/vm/drop_caches || die "can't drop the page cache"
+    dd if="$DEV" of="$3.raw" bs=4096 skip=$(($1 / 8)) count=$((($2 + 7) / 8)) iflag=direct 2>/dev/null ||
         die "can't read $2 sectors at LBA $1 of $DEV"
+    dd if="$3.raw" of="$3" bs=512 count="$2" 2>/dev/null || die "can't trim $3"
 }
 
 [ -b "$DEV" ] || die "$DEV is not a block device"
@@ -103,7 +108,8 @@ status() {
     return $rc
 }
 
-# Writes only the images that differ, each verified by an O_DIRECT read-back.
+# Writes only the images that differ, each verified by reading the eMMC back.
+# conv=fsync makes the write durable even if O_DIRECT is refused.
 update() {
     for spec in $IMAGES; do
         name=${spec%%:*}
@@ -117,13 +123,15 @@ update() {
             echo "$name: already current"
             continue
         fi
-        dd if="$DIR/$name" of="$DEV" bs=512 seek="$lba" count="$n" conv=notrunc,fsync oflag=direct 2>/dev/null ||
+        dd if="$DIR/$name" of="$DEV" bs=4096 seek=$((lba / 8)) conv=notrunc,fsync oflag=direct 2>/dev/null ||
             die "writing $name failed; do not reboot: rerun update, or recover over maskrom"
         read_disk "$lba" "$n" "$tmp/$name"
         cmp -s "$DIR/$name" "$tmp/$name" ||
             die "$name read-back differs; do not reboot: rerun update, or recover over maskrom"
         echo "$name: written and verified"
     done
+    # A failed progress echo (closed terminal) is not a failed update.
+    return 0
 }
 
 case "$1" in
@@ -135,6 +143,12 @@ update)
     if [ $# -ne 2 ] || [ "$2" != "--yes" ]; then
         die "refusing without --yes: an interrupted write needs a maskrom recovery"
     fi
+    # From here to exit nothing but SIGKILL stops the script: an SSH drop or
+    # Ctrl-C mid-write would leave a torn idblock, or a new idbloader.img with
+    # the old u-boot.itb. With SIGPIPE ignored, output to a closed terminal
+    # just fails. Every exit after take_lock runs the EXIT trap, which drops
+    # the lock.
+    trap '' HUP INT TERM PIPE
     check_booted_validated
     take_lock
     update

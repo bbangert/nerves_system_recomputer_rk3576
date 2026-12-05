@@ -109,13 +109,13 @@ works. The notes say what is configured.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Ethernet | Untested | One GbE: GMAC0 + Realtek RTL8211F (`CONFIG_REALTEK_PHY`); MAC from the board EEPROM |
+| Ethernet | Untested | One GbE: GMAC0 + Realtek RTL8211F (`CONFIG_REALTEK_PHY`). MAC: nothing reads the EEPROM's address (gmac0 has no nvmem cell and vendor storage is off). U-Boot's `misc_init_r` should derive a stable, locally administered `ethaddr` from the SoC's OTP cpuid and write it into the kernel DT; if that fails the kernel picks a random MAC on every boot. Unverified. The factory image uses the EEPROM MAC; matching it is not implemented |
 | WiFi (WQ9201S) | Untested | WuQi WQ9201S on SDIO. Out-of-tree `wq_wlan` driver and firmware from `package/wq9201s`. Not autoloaded: `wq9201s-load` loads `hci_uart` and `wq_wlan` in the background from an erlinit `--pre-run-exec` hook (erlinit keeps only one, so a product layer adding its own must call this script) |
 | Bluetooth | Untested | WQ9201S, H4 over UART4 (`/dev/ttyS4`). The base provides `hci_uart` and the H4 line discipline only; BlueZ and the attach step are not part of this system, so a product layer must do them (after `wlan0` exists, since the WiFi driver downloads the BT firmware) |
 | eMMC | Untested | Boot and system disk (`mmcblk0`). The kernel's Rockchip vendor-storage options are off so the kernel cannot write into the loader area |
 | microSD | Untested | Slot on the IO board; the BootROM tries it only when the eMMC has no valid ID block |
 | RTC (PCF85063) | Untested | `CONFIG_RTC_DRV_PCF85063` |
-| EEPROM | Untested | 24C32 holding serial number and MAC; `CONFIG_EEPROM_AT24` |
+| EEPROM | Untested | 24C32 holding serial number and MAC; `CONFIG_EEPROM_AT24`. Nothing in this system reads it |
 | Watchdog | Untested | The device-tree patch enables the `wdt` node for `nerves_heart`. Applications must complete the heart init handshake or heart reboots the board |
 | Fan | Untested | `pwm-fan` with tach in the device tree; `CONFIG_SENSORS_PWM_FAN` |
 | User LED | Untested | `user-led` (GPIO0_B5, active high); the U-Boot script switches it on, Linux has the heartbeat trigger built in |
@@ -227,9 +227,11 @@ is not a supported flashing path here. Unverified.
 The bring-up setup has no UART attached, so the system is built to be
 debugged without one:
 
-- **Env breadcrumbs.** U-Boot saves `nerves_crumb` (the last boot stage
-  reached) and `nerves_boot_count` once per boot, before `booti`. Read
-  them with `fw_printenv` once Linux is up, or read the env block back
+- **Env breadcrumbs.** U-Boot records `nerves_crumb`, the last boot stage
+  reached, in the env before `booti`. It writes the env only when that or
+  the A/B state changes, so steady-state boots write nothing and a crumb
+  proves only that U-Boot ran since the last flash or state change. Read
+  it with `fw_printenv` once Linux is up, or read the env block back
   over MaskROM (`rkdeveloptool rl 2048 256 env.bin`) and decode it. The
   stages and the decode command are in [uboot/README.md](uboot/README.md).
 - **HDMI.** The kernel command line ends in `console=tty1`, so
@@ -257,12 +259,14 @@ system release built:
 
 ```sh
 recomputer-bootloader status        # per image: shipped vs eMMC sha256 (exit 1 if any differs)
-recomputer-bootloader update --yes  # write what differs, verify by O_DIRECT read-back
+recomputer-bootloader update --yes  # write what differs, then read the eMMC back and compare
 ```
 
 `update` refuses unless the running rootfs is p3 or p4 of the eMMC and the
-env names that slot as active and validated. It has not been run on
-hardware.
+env names that slot as active and validated. The read-back drops the page
+cache and reads with O_DIRECT, so it checks the eMMC itself. Once started it
+ignores hangups and Ctrl-C until both images are written and verified. It
+has not been run on hardware.
 
 If a loader write goes wrong the board will not boot, but the BootROM
 still enters MaskROM: repeat the first-flash steps, or just the two loader

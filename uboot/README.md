@@ -39,8 +39,8 @@ this SoM before.
   `rootfs_overlay/etc/fw_env.config`; `scripts/check-env-config.sh` fails
   the build otherwise. `post-createfs.sh` also checks that every fragment
   line survived into U-Boot's final `.config`.
-- `CMD_SETEXPR` (boot counter) and `CMD_NVEDIT_INFO` (`env info -d`, so the
-  script never saves a default environment).
+- `CMD_NVEDIT_INFO` (`env info -d`, so the script never saves a default
+  environment).
 - `BOOTDELAY=-2`: boot without polling the UART. There is no serial console,
   so nothing may ever stop at a prompt.
 
@@ -71,8 +71,15 @@ last validated slot. A missing or corrupt env makes U-Boot use its compiled-in
 default environment, whose `bootcmd` is the same scan (SD card first if one
 is inserted, then the eMMC) and which never saves, so a bad env cannot cause
 a boot loop. Both fallbacks need bootfs to stay the only partition marked
-bootable. The env is a single copy: a torn save loses the A/B state until
-the next `fwup complete` (or a manual `fw_setenv`), but still boots.
+bootable.
+
+The env is a single copy, and a write torn by a power cut leaves a bad CRC.
+The board still boots (default env, extlinux on the last validated slot),
+but Linux then sees an empty env: nerves_runtime has no firmware metadata
+and every OTA stops at `upgrade.wrongplatform` until the env is rewritten
+(`fwup complete`, or `fw_setenv` of the `nerves_fw_*`/`a.`/`b.` variables).
+That is why U-Boot writes it only when its stored state would change (see
+below), and why fwup and `fw_setenv` are the only other writers.
 
 Kernel command line: `console=ttyFIQ0,1500000 console=tty1`. The last one
 is `/dev/console`, so early userspace output lands on HDMI, the only output
@@ -80,16 +87,27 @@ anyone can see; kernel messages go to both.
 
 ## Breadcrumbs: debugging a boot nobody can watch
 
-Every U-Boot run saves the env exactly once, just before `booti` (a second
-time only if `booti` returns). Two variables record how far it got:
+`nerves_crumb` holds the last stage the boot script reached. U-Boot saves
+the env, once and just before `booti`, only when something stored would
+change:
 
-- `nerves_boot_count`: one higher every time U-Boot runs the script, in hex
-  (`setexpr` output: `9` is followed by `a`).
-- `nerves_crumb`: the last stage reached in that run.
+- the first boot of a slot after a flash or upgrade (`nerves_fw_booted`
+  0→1), or a revert: one save;
+- a crumb different from the stored one, i.e. a failure stage, or the first
+  good boot after one: one save;
+- `booti` returning (crumb `booti-failed-<slot>`): one more save;
+- anything else, i.e. every steady-state boot of the same validated slot:
+  no write at all.
+
+A crumb therefore proves only that the script ran at least once since the
+last flash or state change; it does not count boots. An env still exactly
+as flashed (no `nerves_crumb`) after a power cycle means U-Boot proper
+never ran its script: TPL/SPL/FIT failed, or U-Boot could not read the env.
+Without a serial console these cannot be told apart.
 
 | `nerves_crumb`         | Meaning                                                                     |
 | ---------------------- | --------------------------------------------------------------------------- |
-| absent, count `0`      | U-Boot never ran the script: TPL/SPL/FIT failed, or it could not read the env |
+| absent                 | the script never ran since the flash (see above)                            |
 | `env-loaded`           | loading `Image.<slot>` failed; the extlinux fallback ran next               |
 | `kernel-loaded`        | loading the slot's dtb failed; the extlinux fallback ran next               |
 | `dtb-loaded`           | building `bootargs` failed (not expected)                                   |
@@ -102,19 +120,15 @@ node). Linux's heartbeat trigger takes it over, so: dark = the script never
 ran; steady = the script ran but no kernel took the LED; blinking = Linux
 runs. Whether the pin is in GPIO mode at that point is unverified.
 
-Once Linux is up, `fw_printenv nerves_crumb nerves_boot_count`. Without
+Once Linux is up, `fw_printenv nerves_crumb`. Without
 Linux, read the env block back over maskrom (below) and decode it: 4 bytes
 CRC32 (little endian, over the remaining 131068 bytes), then
 NUL-separated `name=value` entries ending at an empty one:
 
 ```sh
 rkdeveloptool rl 2048 256 env.bin
-tail -c +5 env.bin | tr '\0' '\n' | grep -a -E '^(nerves_crumb|nerves_boot_count|nerves_fw_[a-z]*|bootargs)='
+tail -c +5 env.bin | tr '\0' '\n' | grep -a -E '^(nerves_crumb|nerves_fw_[a-z]*|bootargs)='
 ```
-
-An env still exactly as flashed (no crumb, count `0`) after a power cycle
-means U-Boot proper never ran its script. Without a serial console a TPL, SPL
-or FIT failure cannot be told apart from this.
 
 After a kernel panic or watchdog reset, the previous boot's kernel log is in
 pstore (ramoops, `rk3576-linux.dtsi`), mounted at `/sys/fs/pstore` by
@@ -159,9 +173,13 @@ system release built, at `/usr/share/recomputer/` (with `SHA256SUMS`), and
 ```sh
 recomputer-bootloader status        # per image: shipped vs eMMC sha256, match/differ
                                     # (exit 0 all match, 1 something differs)
-recomputer-bootloader update --yes  # write what differs, verify by O_DIRECT read-back
+recomputer-bootloader update --yes  # write what differs, then read the eMMC back and compare
 ```
 
 `update` refuses unless the running rootfs is p3/p4 of the eMMC, the env
-names that slot as active and it is validated. It holds a lock in `/run` so
-two updates cannot interleave. Not yet run on hardware.
+names that slot as active and it is validated. Writes end with an fsync. The
+read-back drops the page cache and reads 4 KiB blocks with O_DIRECT, so it
+compares what the eMMC holds, not what was just written to the cache. Once
+it starts it ignores HUP/INT/TERM/PIPE, so a dropped SSH session cannot stop
+it between the two images. It holds a lock in `/run` so two updates cannot
+interleave. Not yet run on hardware.
