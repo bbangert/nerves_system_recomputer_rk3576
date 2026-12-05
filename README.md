@@ -1,77 +1,140 @@
-# Nerves System for the Radxa ROCK 4D (Rockchip RK3576)
+# Nerves System for the Seeed reComputer RK3576 Module Dev Kit
 
-This branch (`main`) uses the Rockchip vendor kernel and is the
-recommended, fully-supported configuration. An experimental
-[`mainline`](https://github.com/isaiahdw/nerves_system_rock_4d/tree/mainline)
-branch builds a mainline LTS kernel instead; it needs no board patches
-but currently lacks the NPU, GPU userspace, and analog audio.
+A [Nerves](https://nerves-project.org) system for the Seeed reComputer
+RK3576 Module Dev Kit: Seeed's RK3576 eMMC system-on-module on the
+"reComputer RK3576 IO Board V1.0". Rockchip RK3576 (4x Cortex-A72 +
+4x Cortex-A53, Mali-G52 MC3), one Gigabit Ethernet port, WuQi WQ9201S
+WiFi/Bluetooth, HDMI and DisplayPort (Type-C), a microSD slot and an M.2
+M-key slot. It boots from the SoM's eMMC and uses the Rockchip vendor
+kernel and mainline U-Boot.
 
-This is a fork of
-[isaiahdw/nerves_system_rock_4d](https://github.com/isaiahdw/nerves_system_rock_4d)
-targeting boot from a UFS module instead of SD.
+**Status: nothing has been booted on hardware with this system yet.** The
+build configuration, boot chain and first-flash path were written against
+sources and the stock board; only the read-only MaskROM steps were
+exercised on a real board. Every row of the hardware table below is
+"Untested".
 
-A [Nerves](https://nerves-project.org) system for the
-[Radxa ROCK 4D](https://docs.radxa.com/en/rock4/rock4d) single-board
-computer. Rockchip RK3576 (4x Cortex-A72 + 4x Cortex-A53, Mali-G52 MC3),
-LPDDR5, Gigabit Ethernet, WiFi 6/BT 5.4, HDMI 2.1, USB 3.0, and a 40-pin
-GPIO header. The IEx console is on `ttyFIQ0`, the 1.5 Mbaud debug UART on
-header pins 8/10/6 (see `rootfs_overlay/etc/erlinit.config`).
+## Which board this is
 
-![ROCK 4D interface diagram](assets/rock4d-interface.webp)
+This system is for the **module** kit: an RK3576 eMMC SoM plugged into the
+IO board, kernel device tree `rk3576-recomputer-rk3576-module-devkit`.
 
-In the diagram: 8 is the 40-pin header with the debug UART on pins 8
-(TX), 10 (RX), 6 (GND); 11 is the MASKROM button, used together with the
-upper USB 3.0 Type-A port (14) for `rkdeveloptool` (with an A-to-A cable); the eMMC/UFS
-connector holds the UFS module with the Nerves firmware (the microSD slot,
-26, is unused); 1 is the USB-C port, which is power only.
+Seeed also sells an older, similarly named all-in-one **"reComputer RK3576
+Dev Kit"** (SPI NOR flash, two Gigabit Ethernet ports, AIC8800 WiFi). It is
+a **different board and is not supported** by this system. Armbian's
+mainline device tree and U-Boot files for "reComputer RK3576" describe that
+board, not this one.
+
+Do not tell the two apart by the kernel's DT `model` string: the module
+kit's stock device tree reports "ReComputer RK3576 Dev Kit" as well. Look
+for the absence of SPI NOR and for a single Ethernet port instead.
+
+The board this was developed on shipped with Armbian and a vendor U-Boot
+(Radxa `next-dev-v2024.10` plus Seeed patches) on the eMMC.
 
 ## Boot architecture
 
-The RK3576 BootROM tries SPI NOR (FSPI0), then UFS, then USB maskrom; it
-never boots SD. U-Boot lives in the onboard 16 MB SPI NOR and runs first
-at power-on. Everything else is on the UFS module: the U-Boot
-environment, kernels, and root filesystems.
+The RK3576 BootROM tries eMMC, then the SD card, then USB MaskROM. The
+eMMC SoM has no SPI NOR (the footprint is unpopulated), so the whole boot
+chain lives on the eMMC. The IO board's BOOT key straps the board into
+MaskROM. The BootROM always runs first, so a bad write to the eMMC is
+always recoverable over USB.
 
-The module has 4096-byte logical sectors, which stock tooling does not
-expect. This system builds mainline U-Boot (v2027.01-rc1) in Buildroot
-with UFS/SCSI support, and ships a flashing path that writes a 4096-byte
-GPT (see "Flashing and upgrades"). Flash U-Boot to the NOR once over USB
-maskrom (a host-side `rkdeveloptool` step, see
-[uboot/README.md](uboot/README.md); each release attaches the SPI image,
-the maskrom loader and their `SHA256SUMS`), **with the UFS module
-removed**: the maskrom loader erases a seated module. After that, firmware updates are
-normal Nerves A/B upgrades on the module and the bootloader doesn't need
-to be touched again. About 14.4 MiB of the NOR stays free.
+```
+RK3576 BootROM (eMMC -> SD -> USB MaskROM)
+  └─ idbloader.img @ LBA 64      DDR init (rkbin TPL) + U-Boot SPL
+      └─ u-boot.itb @ LBA 16384  U-Boot proper + BL31 (FIT)
+          └─ Nerves env, first 128 KiB of GPT p1 @ byte 1 MiB
+              └─ nerves_boot: Image.<slot> + dtb from p2 (FAT bootfs)
+                  └─ squashfs rootfs p3 (A) or p4 (B), root=PARTUUID=<slot GUID>
+```
+
+- **U-Boot** is mainline v2027.01-rc3 built by Buildroot from
+  `generic-rk3576_defconfig` plus `uboot/emmc.fragment`. There is no
+  board-specific U-Boot support for this SoM and nobody is known to have
+  booted mainline U-Boot on it before; this is the largest unproven part
+  of the system.
+- **rkbin blobs** (committed under `uboot/rkbin/`, packed by binman): DDR
+  init `rk3576_ddr_lp4_2112MHz_lp5_2736MHz_v1.08.bin` (the build the
+  factory loader carries) and BL31 `rk3576_bl31_v1.24.elf`. Provenance and
+  hashes: `uboot/rkbin/README.md`.
+- **Loader offsets** (512-byte sectors): `idbloader.img` at sector 64 and
+  `u-boot.itb` at sector 16384, both raw and outside every partition.
+  binman's combined `u-boot-rockchip.bin` is not used: its padding would
+  overwrite the env.
+- **Env**: a single raw 128 KiB copy at byte 1 MiB of the eMMC user area
+  (start of GPT p1). A missing or corrupt env makes U-Boot fall back to its
+  default environment, whose `bootcmd` is `bootflow scan`; that boots
+  `extlinux/extlinux.conf` from bootfs.
+- **A/B and validation** follow the standard Nerves model. Upgrades write
+  only the inactive slot. New firmware boots unvalidated and U-Boot
+  reverts to the previous slot unless the application calls
+  `Nerves.Runtime.validate_firmware/0`. A fresh `complete` flash is marked
+  validated. The extlinux fallback always names the last validated slot.
+- **The loader is written only by the fwup `complete` task** (factory
+  flash) and by the opt-in `recomputer-bootloader` tool. An OTA upgrade
+  never writes below sector 32768 except the env block: the loader has no
+  A/B copy, so a power cut while it is written would need MaskROM
+  recovery.
+- Linux never mounts bootfs; only U-Boot and fwup touch it.
+
+The breadcrumb scheme and the reasoning behind each choice are in
+[uboot/README.md](uboot/README.md).
+
+### eMMC layout
+
+512-byte sectors; the disk is `/dev/mmcblk0` in Linux and `mmc 0` in
+U-Boot.
+
+| Region | Start (LBA) | Byte offset | Size | Contents |
+| --- | --- | --- | --- | --- |
+| MBR + GPT | 0 | 0 | 34 sectors | protective MBR + primary GPT |
+| `idbloader.img` | 64 | 32 KiB | up to 992 KiB | DDR init + SPL (raw) |
+| p1 `env` | 2048 | 1 MiB | 1 MiB | Nerves U-Boot env in the first 128 KiB |
+| `u-boot.itb` | 16384 | 8 MiB | up to 8 MiB | U-Boot proper + BL31 (raw) |
+| p2 `bootfs` (FAT) | 32768 | 16 MiB | 256 MiB | `Image.a/b`, per-slot dtbs, `extlinux/` |
+| p3 `rootfs-a` | 557056 | 272 MiB | 512 MiB | squashfs |
+| p4 `rootfs-b` | 1605632 | 784 MiB | 512 MiB | squashfs |
+| p5 `data` (ext4) | 2654208 | 1296 MiB | 512 MiB minimum | application data, mounted at `/data` |
+
+`data` is marked `expand`: fwup grows it to the end of the disk when it
+writes a device directly. An image file, as used for the MaskROM flash
+below, keeps the 512 MiB minimum.
 
 ## Hardware support
 
-Rows marked *(upstream)* come from the v0.1.x SD-boot release and were not
-re-tested after the move to UFS. Everything else was measured on a ROCK 4D
-with this fork's UFS boot chain on 2026-11-08.
+**Nothing in this table has been run on hardware.** "Untested" means the
+driver or device-tree node is expected to be in this build, not that it
+works. The notes say what is configured.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| SD card | No | This fork boots from a UFS module; the SD slot is unused (the BootROM never boots SD) |
-| A/B firmware slots | Yes | Upgrade to the inactive slot, revert of an unvalidated slot on reboot and on a power cycle, persistence once validated, `Nerves.Runtime.revert/0`; only env p1 changes and both GPTs stay intact |
-| OTA updates (`mix upload`) | Yes | `fwup` over SSH; delta updates supported (fwup >= 1.12 on device) |
-| Ethernet | Yes | Gigabit (1000/full measured), gmac0 + RTL8211F; DHCP |
-| WiFi (onboard) | Yes | Quectel FCU760K (AIC8800D80, USB) via the out-of-tree [radxa-pkg/aic8800](https://github.com/radxa-pkg/aic8800) driver in `package/aic8800`. Re-enumerates from `a69c:8d80` to `8d81` after firmware upload and `aic8800_fdrv` loads; `wlan0` scans 2.4 and 5 GHz. Station mode verified: WPA2, DHCP, ~130 Mbit/s download |
-| Bluetooth | Partial | `hci0` registers (aic_btusb, BlueZ mode); no BT userspace is included |
-| HDMI display + console | Yes | Hotplug and EDID work; a 4K TV comes up at 3840x2160p60. The framebuffer console is on by default and a KMS app takes the display over |
-| GPU (Mali G52 MC3) | Yes | Vendor kmod + libmali g29p1 (OpenGL ES 3.2, EGL 1.5, GBM; matched to the kbase DDK). The included `kmscube` smoke test renders on HDMI at the 60 Hz vsync. No UI toolkit in the system |
-| USB input | Yes *(upstream)* | eudev + libinput (keyboards/mice/touchscreens) |
-| Audio | Yes *(upstream)* | ES8388 headphone jack + HDMI audio via ALSA (aplay/amixer included) |
-| Watchdog | Yes | dw-wdt armed by Erlang heart (`nerves_heart` 2.5.0, 44 s timeout), NOWAYOUT. Applications must complete the heart init handshake within 600 s (nerves_runtime's StartupGuard does), or heart reboots the board |
-| RTC | Yes | HYM8563 (`rtc0`); keeps time and sets the clock at boot. Battery backup via the 2-pin socket on the board underside (CR2032 with a 1.25 mm-pitch plug lead, not a bare coin cell) |
-| USB hosts | Yes | 2x USB3 + 2x USB2, all host-only: both dwc3 controllers are `dr_mode = "host"` in this device tree, so there is no `usb0` gadget ethernet |
-| GPIO/I2C/SPI/PWM/UART/CAN header | Yes *(upstream)* | Via [Circuits.*](https://elixir-circuits.github.io/); see the 40-pin summary below |
-| SPI NOR access | Yes | XMC XM25QU128C on the tested board. `loader` mtd + `flashcp` are included; copy the build's `images/u-boot-rockchip-spi.bin` over to reflash the bootloader from Linux (maskrom is the documented path) |
-| PCIe / NVMe (FPC) | Untested | Enabled in the device tree; needs the M.2 HAT to verify |
-| UFS modules | Yes | System disk: boot, A/B slots and ext4 data via mainline U-Boot in SPI NOR. Tested with a 128 GB YMTC YMUS8A1TE2D1C1 module (4096-byte sectors; LUN0 is `sda`, plus two 16 MiB LUNs). Power-on to SSH takes 20-30 s. Booting with no module fitted has not been tested |
-| NPU (6 TOPS) | Yes | RKNPU driver 0.9.8 + librknnrt 2.3.2 runtime and headers (`package/librknnrt`). Inference verified with the rknn-toolkit2 v2.3.2 examples: MobileNetV1 ~3 ms, YOLOv5s-640 ~31 ms. Build models on the host with rknn-toolkit2 |
-| MIPI DSI / CSI | No | Connectors unused; needs panel/camera bring-up |
-| Onboard WiFi in AP mode | Yes *(upstream)* | VintageNetWiFi `mode: :ap` |
-| Thermals | Yes | 2 minutes of all-core stress (2.016/2.208 GHz) peaked at 75.8 °C on the big cores without throttling, back to ~53 °C 10 s later (measured with the previous power_allocator governor; the default is now step_wise, which throttles CPU and GPU at the 85 °C trip) |
+| Ethernet | Untested | One GbE: GMAC0 + Realtek RTL8211F (`CONFIG_REALTEK_PHY`). MAC: nothing reads the EEPROM's address (gmac0 has no nvmem cell and vendor storage is off). U-Boot's `misc_init_r` should derive a stable, locally administered `ethaddr` from the SoC's OTP cpuid and write it into the kernel DT; if that fails the kernel picks a random MAC on every boot. Unverified. The factory image uses the EEPROM MAC; matching it is not implemented |
+| WiFi (WQ9201S) | Untested | WuQi WQ9201S on SDIO. Out-of-tree `wq_wlan` driver and firmware from `package/wq9201s`. Not autoloaded: `wq9201s-load` loads `hci_uart` and `wq_wlan` in the background from an erlinit `--pre-run-exec` hook (erlinit keeps only one, so a product layer adding its own must call this script) |
+| Bluetooth | Untested | WQ9201S, H4 over UART4 (`/dev/ttyS4`). The base provides `hci_uart` and the H4 line discipline only; BlueZ and the attach step are not part of this system, so a product layer must do them (after `wlan0` exists, since the WiFi driver downloads the BT firmware) |
+| eMMC | Untested | Boot and system disk (`mmcblk0`). The kernel's Rockchip vendor-storage options are off so the kernel cannot write into the loader area |
+| microSD | Untested | Slot on the IO board; the BootROM tries it only when the eMMC has no valid ID block |
+| RTC (PCF85063) | Untested | `CONFIG_RTC_DRV_PCF85063` |
+| EEPROM | Untested | 24C32 holding serial number and MAC; `CONFIG_EEPROM_AT24`. Nothing in this system reads it |
+| Watchdog | Untested | The device-tree patch enables the `wdt` node for `nerves_heart`. Applications must complete the heart init handshake or heart reboots the board |
+| Fan | Untested | `pwm-fan` with tach in the device tree; `CONFIG_SENSORS_PWM_FAN` |
+| User LED | Untested | `user-led` (GPIO0_B5, active high); the U-Boot script switches it on, Linux has the heartbeat trigger built in |
+| HDMI | Untested | Kernel framebuffer console on `tty1`; a KMS application takes the display over |
+| DP / Type-C | Untested | The Type-C port is OTG with DisplayPort alt-mode (AW35615 controller). Neither function has been checked |
+| USB host | Untested | USB2 hub on the IO board |
+| Audio (ES8311) | Untested | Codec is in the device tree; ALSA utilities are included |
+| GPU (Mali-G52 MC3) | Untested | Vendor Bifrost kernel driver + libmali g29p1 (GBM) + `kmscube` |
+| NPU (RKNPU) | Untested | Kernel driver plus librknnrt 2.3.2 (`package/librknnrt`) |
+| RGA / MPP | Untested | The vendor kernel carries the RGA driver; no MPP userspace is built here |
+| PCIe M.2 M-key | Untested | PCIe0 is in the vendor device tree; on the development board the slot is occupied by an RK1820 |
+| Cameras / CSI | Not supported | Not configured: camera sensor drivers are not built |
+| RK1820 accelerator | Not supported | Not configured: no endpoint-mode kernel support or firmware in this system |
+
+Kernel: [armbian/linux-rockchip](https://github.com/armbian/linux-rockchip)
+branch `rk-6.1-rkr7.2` (6.1.172), pinned by commit in `nerves_defconfig`.
+The board's device tree is already in that tree; `linux/0001` only enables
+the watchdog node. The configuration is the in-tree `rockchip_linux_defconfig`
+plus `linux/rk3576.config` and `linux/nerves.config`.
 
 ## Building
 
@@ -82,184 +145,152 @@ mix deps.get
 mix compile
 ```
 
-The result is a Nerves system artifact consumed by an application project.
-U-Boot (`images/u-boot-rockchip-spi.bin`) is built as part of the system.
-
 ### Using in an application
 
-Add the system to your app's `mix.exs` as a `:rock_4d` target (the package
-is not on Hex; depend on this repository):
+The package is not on Hex and no prebuilt artifact is published yet; depend
+on this repository and build the system from source (takes a long time
+cold):
 
 ```elixir
-@all_targets [:rock_4d]
+@all_targets [:recomputer_rk3576]
 
 # in deps():
-{:nerves_system_rock_4d,
- github: "bbangert/nerves_system_rock_4d", tag: "v0.2.0",
- runtime: false, targets: :rock_4d}
+{:nerves_system_recomputer_rk3576,
+ github: "bbangert/nerves_system_recomputer_rk3576",
+ runtime: false, targets: :recomputer_rk3576, nerves: [compile: true]}
 ```
 
-Nerves downloads the prebuilt system artifact from this repo's GitHub
-release for the tag. To build the system from source instead (requires
-the Nerves Docker/Linux build environment, about an hour cold), add
-`nerves: [compile: true]` to the dependency.
-
-Then set `MIX_TARGET=rock_4d` for every mix command:
+Then set the target for every mix command:
 
 ```sh
-export MIX_TARGET=rock_4d
+export MIX_TARGET=recomputer_rk3576
 mix deps.get
 mix firmware
 ```
 
-## Flashing and upgrades
+## First flash over MaskROM
 
-One-time setup: flash U-Boot to the SPI NOR
-([uboot/README.md](uboot/README.md)).
+The eMMC is flashed from a host over USB in MaskROM mode; `mix burn` does
+not apply. The read-only steps (`ld`, `db`, `cs`, `rl`, `rd`) were
+exercised on a real board. **The `wl` write steps have not yet been
+exercised on hardware.**
 
-To write the UFS module, put it in a USB UFS reader on the host and run:
+1. Build the image from the firmware (`complete` writes the loader, the
+   env and slot A):
+
+   ```sh
+   fwup -a -d recomputer.img -t complete -i <firmware>.fw
+   ```
+
+2. Hold the BOOT key on the IO board while applying power, with the Type-C
+   OTG port connected to the host. The board enumerates as `2207:350e`.
+
+3. Flash:
+
+   ```sh
+   rkdeveloptool ld                                          # lists a Maskrom device
+   rkdeveloptool db uboot/rk3576_spl_loader_v1.09.108.bin    # runs in RAM, writes nothing
+   rkdeveloptool cs 1                                        # 1 = eMMC (2 = SD, 9 = SPI NOR)
+   rkdeveloptool wl 0 recomputer.img
+   rkdeveloptool rd                                          # reset
+   ```
+
+Notes:
+
+- Debian's packaged `rkdeveloptool` has no `cs` command. Build upstream
+  master from https://github.com/rockchip-linux/rkdeveloptool (the
+  read-only run used commit `304f073`).
+- Seeed's own published `rk3576_spl_loader_v1.03.102.bin` is truncated on
+  their server (182460 of 750016 bytes) and fails the tool's CRC check.
+  This repository ships a loader that works with the tool instead,
+  `uboot/rk3576_spl_loader_v1.09.108.bin` (Rockchip rkbin components,
+  `LICENSES/LICENSE.rockchip-rkbin`).
+- With this loader, read-back (`rl`) is only valid below sector 65536
+  (32 MiB). Beyond it the tool returns 0xCC filler with a success exit
+  code, and a read window that touches that range comes back as filler
+  entirely, so keep windows well below it. Only the GPT, the loader, the
+  env and the first part of bootfs can be verified by read-back; the
+  rootfs and data partitions cannot.
+- To rewrite only the loader: `wl 64 idbloader.img` and
+  `wl 16384 u-boot.itb`, both from the build's `images/`.
+
+### UMS alternative
+
+Upstream `generic-rk3576_defconfig` is expected to enable Rockusb and UMS,
+but this was not confirmed against this build's U-Boot `.config`, and the
+board boots with `BOOTDELAY=-2`: U-Boot never stops at a prompt. With no
+serial console there is no documented way to reach a U-Boot shell, so UMS
+is not a supported flashing path here. Unverified.
+
+## Debugging without a serial console
+
+The bring-up setup has no UART attached, so the system is built to be
+debugged without one:
+
+- **Env breadcrumbs.** U-Boot records `nerves_crumb`, the last boot stage
+  reached, in the env before `booti`. It writes the env only when that or
+  the A/B state changes, so steady-state boots write nothing and a crumb
+  proves only that U-Boot ran since the last flash or state change. Read
+  it with `fw_printenv` once Linux is up, or read the env block back
+  over MaskROM (`rkdeveloptool rl 2048 256 env.bin`) and decode it. The
+  stages and the decode command are in [uboot/README.md](uboot/README.md).
+- **HDMI.** The kernel command line ends in `console=tty1`, so
+  `/dev/console` and early userspace output appear on HDMI; kernel
+  messages go to both the UART and HDMI. The IEx prompt is on `ttyFIQ0`
+  (the UART) only.
+- **pstore.** After a kernel panic or watchdog reset, the previous boot's
+  kernel log is in `/sys/fs/pstore` (mounted by erlinit). It survives only
+  a warm reset, and whether the loader leaves that RAM intact is
+  unverified.
+- **User LED.** Dark: the U-Boot script never ran. Steady: it ran but no
+  kernel took the LED. Blinking: Linux is running. Whether the pin is in
+  GPIO mode at that point is unverified.
+
+Debug UART, for reference only: UART0 at 1500000 8N1 (console `ttyFIQ0`),
+on the IO board's 40-pin header: pin 8 TX, pin 10 RX, GND on pins 6, 9 or
+14. The logic level was not measured, and the UART was never used in this
+bring-up.
+
+## Loader updates and recovery
+
+OTA upgrades never touch the loader. To check or update it from a running
+system, use the opt-in tool; the images in the rootfs are the ones this
+system release built:
 
 ```sh
-sudo scripts/flash-ufs.sh <firmware>.fw /dev/sdX
+recomputer-bootloader status        # per image: shipped vs eMMC sha256 (exit 1 if any differs)
+recomputer-bootloader update --yes  # write what differs, then read the eMMC back and compare
 ```
 
-The script builds the image (`fwup -d file.img`, then
-`tools/mk_ufs_image.py` to rewrite the GPT for 4096-byte sectors and grow
-`data` to fill the module), checks the target is a whole removable/USB
-disk with nothing mounted or swapped on it (including through LVM, dm or
-md), and writes it. It reads the module's exact size from the device,
-which matters: the backup GPT goes at the true end of the disk.
+`update` refuses unless the running rootfs is p3 or p4 of the eMMC and the
+env names that slot as active and validated. The read-back drops the page
+cache and reads with O_DIRECT, so it checks the eMMC itself. Once started it
+ignores hangups and Ctrl-C until both images are written and verified. It
+has not been run on hardware.
 
-**Never run `fwup -d /dev/sdX` or `mix burn` on the module.** fwup's GPT
-writer is 512-byte only; the result is a partition table U-Boot and Linux
-cannot read on a 4096-byte-sector LUN. `expand-data` is likewise not
-available.
+If a loader write goes wrong the board will not boot, but the BootROM
+still enters MaskROM: repeat the first-flash steps, or just the two loader
+`wl` commands.
 
-OTA upgrades use the standard Nerves flow (`mix upload`, or `fwup` over
-SSH) and work unchanged on-device, since upgrade tasks only do
-byte-addressed writes. Upgrades write only the inactive slot. The new
-firmware boots unvalidated and U-Boot reverts to the previous slot unless
-the application validates it (`Nerves.Runtime.validate_firmware/0`). A
-fresh `complete` flash is marked validated.
+**Factory restore:** Seeed's stock image can be written back over MaskROM
+with the same `ld` / `db` / `cs 1` / `wl 0` / `rd` sequence, using
+Seeed's own whole-disk image. The read-back limit above applies to
+verifying it.
 
-## Boot flow
+## Licenses and provenance
 
-```
-RK3576 boot ROM
-  └─ SPI NOR: u-boot-rockchip-spi.bin  (TPL/DDR init + SPL @0, U-Boot FIT + BL31 @0x60000)
-      └─ env: first 128 KiB of GPT p1 on the UFS LUN, found by p1's unique GUID
-          └─ bootcmd = run nerves_init nerves_boot
-              └─ Image.<slot> + rk3576-rock-4d.<slot>.dtb from p2 (FAT)
-                  └─ squashfs rootfs on p3 (A) or p4 (B), root=PARTUUID=<slot GUID>
-```
+This system is derived from
+[bbangert/nerves_system_rock_4d](https://github.com/bbangert/nerves_system_rock_4d)
+v0.2.5 (originally
+[isaiahdw/nerves_system_rock_4d](https://github.com/isaiahdw/nerves_system_rock_4d),
+for the Radxa ROCK 4D); the build scaffolding, fwup configuration and
+kernel patch originate there.
 
-U-Boot locates the Nerves environment block by p1's GUID
-(`CONFIG_ENV_IS_IN_SCSI`; `scripts/check-env-config.sh` fails the build if
-fwup and U-Boot disagree on it), then boots the active slot directly from
-the SCSI device whose p1 carries that GUID. The
-env holds slot selection, the validation flag, and firmware metadata.
-Unvalidated firmware reverts automatically: new firmware boots once, and
-if the next boot still sees it unvalidated, U-Boot boots the other slot.
-The env is a single copy, so a torn `saveenv` yields the default
-environment and an extlinux boot without revert on that boot. If the
-nerves boot path or the environment is broken, `bootflow scan` boots
-`extlinux/extlinux.conf` from the FAT partition instead; that scan only
-finds it because bootfs is the only partition marked bootable (GPT
-legacy-BIOS-bootable attribute). `extlinux.conf` always names the last
-validated slot: `complete` and validation write it, as does a manual
-revert, and upgrades leave it alone. So a fallback boot never lands in an
-unvalidated or rolled-back slot. U-Boot build
-details and provenance: `uboot/README.md`.
-
-Linux never mounts the bootfs: it is a 512-byte-BPB FAT (all fwup can
-make) on a 4096-byte-sector LUN, so only U-Boot and fwup touch it and
-there is no `/mnt/boot`.
-
-### UFS module layout
-
-GPT at LBA 1 (4096-byte LBAs; LBA 0 is the protective MBR, entries occupy
-LBA 2-5); the backup GPT sits at the end of the module.
-
-| Partition         | Start LBA | Byte offset | Size       | Contents                         |
-| ----------------- | --------- | ----------- | ---------- | -------------------------------- |
-| p1 `env`          | 256       | 1 MiB       | 1 MiB      | Nerves U-Boot env, first 128 KiB |
-| p2 `bootfs` (FAT) | 4096      | 16 MiB      | 256 MiB    | Image.a/b, dtb, extlinux         |
-| p3 `rootfs-a`     | 69632     | 272 MiB     | 512 MiB    | squashfs                         |
-| p4 `rootfs-b`     | 200704    | 784 MiB     | 512 MiB    | squashfs                         |
-| p5 `data` (ext4)  | 331776    | 1296 MiB    | to the end | Application data (`/data`); sized by the image tool |
-
-## Kernel
-
-The kernel source is [armbian/linux-rockchip](https://github.com/armbian/linux-rockchip)
-branch `rk-6.1-rkr7.2` (6.1.172; Rockchip BSP 6.1 + upstream-stable merges + Armbian
-fixes), pinned by commit SHA in `nerves_defconfig` and fetched by Buildroot
-as a GitHub archive. Radxa's ROCK 4D device tree (`rk3576-rock-4d-spi`)
-is already in this tree. There are two board patches. `linux/0001`
-does two things: it enables the watchdog node (shipped disabled;
-`nerves_heart` requires `/dev/watchdog0`) and re-points the `mmc0` alias
-at the SD card. Only the watchdog half matters for UFS boot; the alias
-half dates from SD boot (it made the SD card `/dev/mmcblk0`) and is
-harmless here, as nothing uses the SD card. `linux/0002` sets the HDMI
-DDC SDA falling delay (`rockchip,sda-falling-delay-ns = <360>`, as on
-Rockchip's RK3576 EVB). Without it, EDID reads corrupt and only fallback
-modes up to 1080p are offered.
-
-The configuration is the in-tree `rockchip_linux_defconfig` plus two
-fragments: `linux/rk3576.config` (Mali Bifrost; rkr7.2 no longer enables it in the defconfig) and `linux/nerves.config`
-(Nerves requirements and board deltas, documented inline). One board
-delta worth knowing about: `CONFIG_REALTEK_PHY` for the RTL8211F, which
-the vendor defconfig lacks.
-
-Mainline support for the ROCK 4D is improving: the dts landed in 6.15,
-ethernet/PCIe/USB/HDMI-audio/UFS were complete around 6.17, and mainline
-U-Boot supports the board since v2026.01 (this system uses v2027.01-rc1). A
-future migration to a mainline kernel plus Panfrost would drop most of
-the vendor code this system carries.
-
-## Hardware reference
-
-| Peripheral | Device | Notes |
-| --- | --- | --- |
-| SoC | Rockchip RK3576 (RK3576J on industrial SKUs), 4×Cortex-A72 @ 2.2 GHz + 4×Cortex-A53 @ 2.0 GHz | RK806 PMIC (i2c 0x23) |
-| RAM | LPDDR5, 2/4/6/8/16 GB SKUs | DDR init blob v1.13 handles LP4/LP5 and the 6 GB (3/4-row) parts |
-| Boot flash | 16 MB SPI NOR on sfc0 (XMC XM25QU128C on the tested board) | mtd `loader`; holds U-Boot |
-| microSD | sdmmc, UHS-I SDR104 | Unused by this fork |
-| eMMC/UFS connector | UFS modules 64 GB–1 TB | The Nerves system disk (4096-byte sectors); eMMC modules unsupported on SPI-NOR (standard) SKUs |
-| Ethernet | GbE, gmac0 + Realtek RTL8211F (RGMII) | PoE via the optional PoE+ HAT |
-| WiFi/BT | Quectel FCU760K (AIC8800D80, USB a69c:8d80→8d81), WiFi 6 + BT 5.4, external antennas | package/aic8800 driver; wlan0 + hci0 |
-| Display | HDMI 2.1 up to 4K@120 (VOP + Samsung HDPTX PHY) | fbcon on by default; app takes over DRM |
-| MIPI | DSI 4-lane (up to 2K); CSI 1× 4-lane (or 2× 2-lane) + 1× 2-lane | Not brought up |
-| GPU | Mali G52 MC3 | Vendor kmod (`/dev/mali0`) + libmali GBM blob (g29p1, matched to the kbase DDK) |
-| NPU | 6 TOPS INT8 RKNPU | Kernel driver 0.9.8 + librknnrt 2.3.2 |
-| Audio | ES8388 codec (3.5 mm 4-pole headphone + mic, drives 32 Ω) + HDMI audio | ALSA; es8323 driver via fallback compatible |
-| USB | 2× USB3 host (upper is also the maskrom port), 2× USB2 hosts | No gadget/`usb0`: the device tree sets both dwc3 controllers to host mode |
-| PCIe | Gen2 x1 over 16-pin FPC (RPi 5-style) | M.2 NVMe via Radxa HAT; dts-enabled, untested |
-| RTC | Haoyu HYM8563 (i2c 0x51), 2-pin XH battery connector (CR2032) | Sets system clock at boot |
-| Fan | 2-pin XH 1.25 mm, 5 V PWM | pwm-fan driven by the SoC temperature (little-core thermal zone, step_wise governor). One level per trip: off below 60 °C, 25 % from 60 °C, 50 % from 68 °C, 75 % from 76 °C, 100 % from 84 °C. Rising, the level jumps straight to the band's level. Falling, it drops one level per falling sample and only once the temperature is below that level's trip; there is no hysteresis, so the fan can switch on and off around 60 °C. Driver state verified on hardware (device binds, 5 cooling states); no fan was attached to this header during the load test, so its behaviour is untested |
-| PoE+ HAT fan | Header pin 33 (GPIO1_C2, PWM `pwm1_6ch_2`), active-low | Same levels and trips as the board fan. The pin is claimed for this on every board, with or without the HAT, so it is not available as a GPIO or another PWM. Verified on a 4 GB board with the 25W PoE+ HAT: off at idle (polarity correct), 25 % at 61 °C, 50 % at 74 °C and 75 % at about 77 °C under full load on all 8 cores, off again at 55 °C after the load. The 84 °C trip, sustained light load near 60 °C (possible on/off cycling), the 6 GB board and other HAT revisions are untested. The fan runs only briefly at boot before the thermal zone takes over |
-| Debug UART | UART0, header pins 8 (TX) / 10 (RX) / 6 (GND) | 1500000 8N1; `ttyFIQ0` console |
-| LEDs | power (default-on), user (heartbeat) | gpio-leds, `/sys/class/leds` |
-| Power | 5 V only: USB-C (PD adapters OK, board takes 5 V fixed), header pins 2/4, or PoE+ HAT | ≥3 A recommended |
-
-### 40-pin header
-
-![ROCK 4D 40-pin GPIO](assets/rock4d-40-pin-gpio.webp)
-
-3.3 V logic. Functions muxed onto the header: 4× I2C (I2C5/6/8/9),
-6× UART (UART0 debug + UART2/3/4/7/10, several with RTS/CTS), 2× SPI
-(SPI1/SPI2), PWM channels from all three controllers, 3× SAI (I2S) +
-PDM mic inputs, CAN1, and I3C0. Power: 3V3 on pins 1/17, 5V on 2/4,
-grounds on 6/9/14/20/25/30/34/39. Use them from Elixir with
-[Circuits.GPIO/I2C/SPI/UART](https://elixir-circuits.github.io/).
-Pin 33 is the exception: the device tree gives it to the PoE+ HAT fan.
-
-The HAT fan control is inverted (high is off). When the board is powered off but PoE power remains, the pin
-is unpowered and the fan runs at full speed. That is the HAT's hardware
-behavior, not something the firmware can change. The DS18B20 temperature
-sensor on the HAT (GPIO1_C3) is not set up.
-
----
-
-*Board images: [Radxa Documentation](https://docs.radxa.com/en/rock4/rock4d),
-© Radxa Computer (Shenzhen) Co., Ltd., licensed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
+The WQ9201S WiFi/BT driver is GPL-2.0 (c) WuQi Micro, built from Seeed's
+`wq9201s-wifi-bt-dkms`. Its firmware (`wq9201_*.bin`) and
+`wq_wlan_settings.ini` are WuQi proprietary binaries, redistributed under
+Seeed's vendor permission for use with WQ9201S modules. The Rockchip DDR
+and BL31 blobs, libmali and librknnrt are proprietary as well. See
+[NOTICE](NOTICE) and `LICENSES/LICENSE.wq9201s` for the licensing map;
+built firmware images contain proprietary firmware alongside GPL
+components.

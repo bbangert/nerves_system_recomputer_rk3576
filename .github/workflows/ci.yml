@@ -55,10 +55,7 @@ jobs:
           failed=$(echo "$out" | sed -n '/^Failed checks:/,$p' | grep '^ensure' || true)
           test -z "$failed"
 
-      - run: shellcheck post-build.sh post-createfs.sh scripts/*.sh
-
-      - name: Image tool tests
-        run: python3 -I tools/test_mk_ufs_image.py
+      - run: shellcheck post-build.sh post-createfs.sh scripts/*.sh rootfs_overlay/usr/sbin/recomputer-bootloader rootfs_overlay/usr/sbin/wq9201s-load
 
   build:
     # Full Buildroot builds are slow, so only on tags or a manual run.
@@ -125,13 +122,13 @@ jobs:
           mix compile
           mix nerves.artifact
 
-      # Flashing the SPI NOR over maskrom needs these next to the system:
-      # the SPI image this build made and the maskrom loader.
+      # Recovering the eMMC loader over maskrom needs these next to the
+      # system: the two loader images this build made and the maskrom loader.
       - name: Collect the bootloader files
         run: |
-          cp .nerves/artifacts/*/images/u-boot-rockchip-spi.bin .
+          cp .nerves/artifacts/*/images/idbloader.img .nerves/artifacts/*/images/u-boot.itb .
           cp uboot/rk3576_spl_loader_v1.09.108.bin .
-          sha256sum u-boot-rockchip-spi.bin rk3576_spl_loader_v1.09.108.bin >SHA256SUMS
+          sha256sum idbloader.img u-boot.itb rk3576_spl_loader_v1.09.108.bin >SHA256SUMS
           cat SHA256SUMS
 
       - name: Upload artifact to the Release
@@ -140,7 +137,8 @@ jobs:
         with:
           files: |
             *.tar.gz
-            u-boot-rockchip-spi.bin
+            idbloader.img
+            u-boot.itb
             rk3576_spl_loader_v1.09.108.bin
             SHA256SUMS
           fail_on_unmatched_files: true
