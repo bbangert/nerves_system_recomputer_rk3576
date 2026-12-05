@@ -1,8 +1,8 @@
-defmodule NervesSystemRock4d.MixProject do
+defmodule NervesSystemRecomputerRk3576.MixProject do
   use Mix.Project
 
   @github_organization "bbangert"
-  @app :nerves_system_rock_4d
+  @app :nerves_system_recomputer_rk3576
   @source_url "https://github.com/#{@github_organization}/#{@app}"
   @version Path.join(__DIR__, "VERSION")
            |> File.read!()
@@ -77,7 +77,7 @@ defmodule NervesSystemRock4d.MixProject do
   end
 
   defp description do
-    "Nerves system for the Radxa ROCK 4D (Rockchip RK3576)"
+    "Nerves system for the Seeed reComputer RK3576 Module Dev Kit (Rockchip RK3576)"
   end
 
   defp docs do
@@ -102,7 +102,6 @@ defmodule NervesSystemRock4d.MixProject do
 
   defp package_files do
     [
-      "assets",
       "fwup_include",
       "linux",
       "package",

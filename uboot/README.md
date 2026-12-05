@@ -1,59 +1,63 @@
 # U-Boot boot chain
 
-The ROCK 4D boot ROM order is SPI NOR → UFS → USB (maskrom); it never
-boots from SD. Every standard ROCK 4D has a 16 MB SPI NOR on board, so
-U-Boot lives there and the UFS module only carries the Nerves environment,
-kernels and root filesystems:
+The board has no SPI NOR, and the RK3576 boot ROM on this SoM tries the
+eMMC, then the SD card, then USB maskrom. Everything therefore lives on the
+eMMC (`mmc 0` in U-Boot, `/dev/mmcblk0` in Linux, 512-byte sectors):
 
-| Blob                      | Location                       | Contents                                                         |
-| ------------------------- | ------------------------------ | ---------------------------------------------------------------- |
-| `u-boot-rockchip-spi.bin` | SPI NOR, offset 0              | idblock (DDR init + SPL) + FIT (U-Boot proper + BL31) at 0x60000 |
-| `uboot-env.bin`           | UFS LUN, start of GPT p1 `env` | Nerves environment (built from `uboot.env`)                      |
+| LBA (512 B)   | Bytes          | Contents                                                     | Written by                  |
+| ------------- | -------------- | ------------------------------------------------------------ | --------------------------- |
+| 0–33          | 0–17 KiB       | protective MBR + primary GPT                                 | fwup `complete`             |
+| 64–2047       | 32 KiB–1 MiB   | `idbloader.img`: DDR init (rkbin TPL) + U-Boot SPL           | fwup `complete`, maskrom    |
+| 2048–2303     | 1 MiB + 128 KiB| Nerves env (`uboot-env.bin`, start of GPT p1)                | fwup, U-Boot, `fw_setenv`   |
+| 16384–32767   | 8–16 MiB       | `u-boot.itb`: FIT with U-Boot proper, BL31, control DT       | fwup `complete`, maskrom    |
+| 32768–        | 16 MiB–        | p2 bootfs (FAT), p3/p4 rootfs A/B, p5 data                    | fwup                        |
+
+The boot ROM loads the idblock at LBA 64; SPL loads the FIT from LBA 16384
+(`CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_SECTOR`). `post-createfs.sh` and
+`fwup.conf` fail the build if either image would run into the env or bootfs,
+or if U-Boot's FIT sector drifts from fwup's.
 
 ## Build
 
-Buildroot builds `u-boot-rockchip-spi.bin` (`BR2_TARGET_UBOOT` in
-`nerves_defconfig`) from mainline U-Boot v2027.01-rc1,
-`rock-4d-rk3576_defconfig` plus `ufs.fragment`. binman packs the Rockchip
-DDR-init TPL and BL31 from `rkbin/` (provenance and hashes in
-`rkbin/README.md`). The result lands in the system's `images/` directory.
+Buildroot builds mainline U-Boot v2027.01-rc3 from `generic-rk3576_defconfig`
+plus `emmc.fragment`; binman packs the DDR-init TPL and BL31 from `rkbin/`
+(provenance and hashes in `rkbin/README.md`). Buildroot installs
+`idbloader.img` and `u-boot.itb` to `images/`. binman also makes
+`u-boot-rockchip.bin` (the two joined at LBA 64), which is never used: its
+0xff padding between them would overwrite the env at 1 MiB.
 
-`ufs.fragment` adds:
+There is no U-Boot board support for this SoM. The generic RK3576 DT has the
+eMMC, the SD card and USB OTG but no PMIC or regulators, and relies on the
+RK806's power-on rails. Nobody is known to have booted mainline U-Boot on
+this SoM before.
 
-- `ENV_IS_IN_SCSI` with `ENV_SCSI_PART_UUID`: U-Boot reads the env from the
-  start of the GPT partition whose **unique** GUID matches. That GUID is
-  `UBOOT_ENV_PART_GUID` in `fwup_include/fwup-common.conf`, p1's `guid`.
-  `nerves_env_uuid` in `uboot.env` repeats it for the kernel loads. All
-  three must be identical; `scripts/check-env-config.sh` runs from
-  `post-build.sh` and fails the build if they are not. To change it, edit
-  all three.
-- `ENV_SIZE=0x20000`, which must equal `UBOOT_ENV_COUNT` × 512, the
-  `uboot-env.bin` size and the `fw_env.config` size (all CRC `size - 4`
-  bytes); `check-env-config.sh` enforces this too.
-- `FS_FAT_HANDLE_SECTOR_SIZE_MISMATCH`: fwup can only make a 512-byte-BPB
-  FAT, and U-Boot otherwise refuses it on the 4096-byte-sector LUN.
-- SPI NOR vendor drivers (XMC, Macronix, GigaDevice, Winbond): the NOR part
-  differs between board revisions.
+`emmc.fragment`:
 
-The v0.1.x prebuilt image (env on SD) and its Docker build script live in
-git history at tag v0.1.1.
+- `ENV_IS_IN_MMC` at `ENV_OFFSET=0x100000`, `ENV_SIZE=0x20000`, one copy.
+  These must equal `UBOOT_ENV_OFFSET`/`UBOOT_ENV_COUNT` × 512 in
+  `fwup_include/fwup-common.conf`, the `uboot-env.bin` size and
+  `rootfs_overlay/etc/fw_env.config`; `scripts/check-env-config.sh` fails
+  the build otherwise. `post-createfs.sh` also checks that every fragment
+  line survived into U-Boot's final `.config`.
+- `CMD_SETEXPR` (boot counter) and `CMD_NVEDIT_INFO` (`env info -d`, so the
+  script never saves a default environment).
+- `BOOTDELAY=-2`: boot without polling the UART. There is no serial console,
+  so nothing may ever stop at a prompt.
 
-Licensing: U-Boot is GPL-2.0-or-later (corresponding source: the pinned
-tag at https://github.com/u-boot/u-boot). The DDR-init and BL31 components
-in `u-boot-rockchip-spi.bin` and `rk3576_spl_loader_v1.09.108.bin` are
+Licensing: U-Boot is GPL-2.0-or-later (corresponding source: the pinned tag
+at https://github.com/u-boot/u-boot). The DDR-init and BL31 components in
+`idbloader.img`, `u-boot.itb` and `rk3576_spl_loader_v1.09.108.bin` are
 Rockchip proprietary blobs from
 [rockchip-linux/rkbin](https://github.com/rockchip-linux/rkbin),
 redistributable per `rkbin/LICENSE` (= `LICENSES/LICENSE.rockchip-rkbin`).
 
 ## Boot and automatic revert
 
-U-Boot loads the env from p1 (the lookup runs `scsi scan`), then runs
-`nerves_init`/`nerves_boot`: `nerves_find_disk` picks the SCSI device
-whose p1 has `nerves_env_uuid` (default 0), then it loads the active
-slot's `Image.<slot>` and dtb from that device's FAT bootfs (p2) and boots
-them directly
-(`root=PARTUUID=<slot GUID>`). Automatic revert follows the standard Nerves
-model:
+U-Boot loads the env from the eMMC and runs `bootcmd`: `nerves_init` picks
+the slot, `nerves_boot` loads `Image.<slot>` and
+`rk3576-recomputer-rk3576-module-devkit.<slot>.dtb` from the FAT bootfs (p2)
+and boots them directly (`root=PARTUUID=<slot GUID>`). Automatic revert
+follows the standard Nerves model:
 
 - U-Boot: with `nerves_fw_autovalidate=0`, new firmware boots once
   (`booted` 0→1) leaving `nerves_fw_validated=0`. If the next boot still
@@ -61,105 +65,103 @@ model:
 - Application: calls `Nerves.Runtime.validate_firmware()` once healthy
   (sets `validated=1`), or the update reverts.
 
-If `nerves_boot` ever fails, `bootcmd` falls through to `bootflow scan -lb`,
-which boots `extlinux/extlinux.conf` from the bootfs. A missing or corrupt
-environment block makes U-Boot fall back to its compiled-in default
-environment, which does the same, so a bad environment cannot brick the
-device. Both fallbacks depend on bootfs being the only partition marked
-bootable: `bootflow scan` skips unbootable partitions (only p1, the raw
-env, if none is marked). The env is a single copy (`env/scsi.c` has no
-redundant mode): a torn `saveenv` costs the revert on that one boot.
+If `nerves_boot` fails, `bootcmd` falls through to `bootflow scan -lb`,
+which boots `extlinux/extlinux.conf` from bootfs; fwup keeps that file on the
+last validated slot. A missing or corrupt env makes U-Boot use its compiled-in
+default environment, whose `bootcmd` is the same scan (SD card first if one
+is inserted, then the eMMC) and which never saves, so a bad env cannot cause
+a boot loop. Both fallbacks need bootfs to stay the only partition marked
+bootable. The env is a single copy: a torn save loses the A/B state until
+the next `fwup complete` (or a manual `fw_setenv`), but still boots.
 
-## uboot.env: the shared firmware/boot environment
+Kernel command line: `console=ttyFIQ0,1500000 console=tty1`. The last one
+is `/dev/console`, so early userspace output lands on HDMI, the only output
+anyone can see; kernel messages go to both.
 
-`uboot.env` is compiled into `uboot-env.bin` and written at the start of p1
-(`UBOOT_ENV_OFFSET`, see `fwup_include/fwup-common.conf`).
-`rootfs_overlay/etc/fw_env.config` reads it through the whole disk at
-1 MiB, the same device fwup writes, because Linux caches `sda` and `sda1`
-separately and a read through p1 could miss fwup's write. It is a single fw_env block shared by
-three parties: U-Boot reads it to pick the boot slot, `nerves_runtime`/
-`fwup` read and write the `nerves_fw_*` firmware metadata, and `boardid`
-reads the serial number.
+## Breadcrumbs: debugging a boot nobody can watch
 
-## Flashing the SPI NOR (one-time provisioning, via maskrom)
+Every U-Boot run saves the env exactly once, just before `booti` (a second
+time only if `booti` returns). Two variables record how far it got:
 
-> **Remove the UFS module first** (or leave it in the USB reader). The
-> maskrom loader (`rk3576_spl_loader_v1.09.108.bin` with `cs 9`) also
-> re-provisions a seated UFS module and erases it: on a 128 GB module LUN0
-> grew by 48 MiB, the boot LUNs folded into it, with an empty GPT and zeroed
-> env and data. Reflash the module with `scripts/flash-ufs.sh` if that
-> happened.
+- `nerves_boot_count`: one higher every time U-Boot runs the script, in hex
+  (`setexpr` output: `9` is followed by `a`).
+- `nerves_crumb`: the last stage reached in that run.
 
-Flashing is done over USB from the host, with no OS on the board involved.
-Hold the MASKROM button while applying power. The maskrom USB device
-appears on the upper USB 3.0 Type-A OTG port (top-left, nearest the
-corner); use a USB-A↔A or USB-A↔C data cable to the host. Every tagged
-[release](https://github.com/bbangert/nerves_system_rock_4d/releases)
-attaches `u-boot-rockchip-spi.bin`, `rk3576_spl_loader_v1.09.108.bin` and a
-`SHA256SUMS` for both; a local build has the SPI image in its `images/`
-directory. Check the hashes, then:
+| `nerves_crumb`         | Meaning                                                                     |
+| ---------------------- | --------------------------------------------------------------------------- |
+| absent, count `0`      | U-Boot never ran the script: TPL/SPL/FIT failed, or it could not read the env |
+| `env-loaded`           | loading `Image.<slot>` failed; the extlinux fallback ran next               |
+| `kernel-loaded`        | loading the slot's dtb failed; the extlinux fallback ran next               |
+| `dtb-loaded`           | building `bootargs` failed (not expected)                                   |
+| `booting-a`/`booting-b`| U-Boot handed over to that slot's kernel; look at HDMI and pstore next      |
+| `booti-failed-<slot>`  | `booti` rejected the kernel or dtb; the extlinux fallback ran next          |
 
-```sh
-rkdeveloptool db rk3576_spl_loader_v1.09.108.bin        # bootstrap the loader (uboot/ in a checkout)
-rkdeveloptool cs 9                                      # select the SPI NOR
-rkdeveloptool wl 0 u-boot-rockchip-spi.bin              # write at offset 0
-rkdeveloptool rd                                        # reboot
-```
+The user LED (GPIO0_B5) is switched on by the script itself, before
+anything is loaded, by driving the pin directly (the generic DT has no LED
+node). Linux's heartbeat trigger takes it over, so: dark = the script never
+ran; steady = the script ran but no kernel took the LED; blinking = Linux
+runs. Whether the pin is in GPIO mode at that point is unverified.
 
-Verify on the serial console: the U-Boot banner should read
-v2027.01-rc1.
-
-`rk3576_spl_loader_v1.09.108.bin` is the RK3576 maskrom download loader,
-built from the Rockchip vendor SDK's U-Boot (`./make.sh rk3576` packs it
-from the rkbin SPL/DDR components). If `cs` is unsupported by your
-rkdeveloptool build, use a current build from
-https://github.com/rockchip-linux/rkdeveloptool or Rockchip's RKDevTool
-on Windows.
-
-Maskrom is also the recovery path if a NOR write is ever interrupted: the
-BootROM always runs first, so the board is not brickable this way.
-
-## Reflashing from a running system
-
-Firmware upgrades never touch the NOR. Each rootfs carries the SPI image
-its system release built, at `/usr/share/rock4d/u-boot-rockchip-spi.bin`
-(with a `.sha256` beside it), and `rock4d-bootloader` checks or writes it.
-Nothing runs it automatically: the NOR has no A/B copy, and a power loss
-mid-write leaves a board only maskrom can recover.
+Once Linux is up, `fw_printenv nerves_crumb nerves_boot_count`. Without
+Linux, read the env block back over maskrom (below) and decode it: 4 bytes
+CRC32 (little endian, over the remaining 131068 bytes), then
+NUL-separated `name=value` entries ending at an empty one:
 
 ```sh
-rock4d-bootloader status        # sha256 + DDR "fwver" of the shipped image and the NOR;
-                                # prints match (exit 0) or differ (exit 1)
-rock4d-bootloader update --yes  # flashcp the shipped image, then verify by read-back
+rkdeveloptool rl 2048 256 env.bin
+tail -c +5 env.bin | tr '\0' '\n' | grep -a -E '^(nerves_crumb|nerves_boot_count|nerves_fw_[a-z]*|bootargs)='
 ```
 
-`status` and the `--yes` refusal are verified on hardware. **The write
-path (`update --yes`: `flashcp` plus the read-back `cmp`) has not been run
-on hardware yet.** `flashcp -v` itself erases, writes and verifies, so the
-risk is in the surrounding script, not the flash write.
+An env still exactly as flashed (no crumb, count `0`) after a power cycle
+means U-Boot proper never ran its script. Without a serial console a TPL, SPL
+or FIT failure cannot be told apart from this.
 
-From Elixir, `System.cmd("rock4d-bootloader", ["status"])`. Under the hood
-the NOR is the `loader` MTD partition of the `-spi` device tree, and
-`flashcp -v <image> /dev/mtd0` is the manual equivalent.
+After a kernel panic or watchdog reset, the previous boot's kernel log is in
+pstore (ramoops, `rk3576-linux.dtsi`), mounted at `/sys/fs/pstore` by
+erlinit. It survives only a warm reset, and only if nothing in the next
+boot's loader overwrites that RAM (unverified for this loader).
 
-A 6 GB board still on the v1.12 DDR blob boots Linux only with its RAM
-capped. To move it to v1.13 without maskrom:
+## Maskrom: first flash and recovery
 
-1. Put its UFS module in a USB reader on a Linux host. The plain
-   `fw_setenv` uses this system's `/etc/fw_env.config` (`/dev/rootdisk0`),
-   so point it at the module explicitly; the env is 128 KiB at byte offset
-   1 MiB of the whole disk:
+Hold BOOT on the IO board while applying power; the board enumerates on its
+Type-C OTG port as `2207:350e`. Use `rk3576_spl_loader_v1.09.108.bin` from
+this directory (Seeed's published `rk3576_spl_loader_v1.03.102.bin` is
+truncated on their server and fails its CRC). `cs` needs a current
+rkdeveloptool built from https://github.com/rockchip-linux/rkdeveloptool;
+Debian's package predates it.
 
-   ```sh
-   echo "/dev/sdX 0x100000 0x20000" > reader-fw_env.config
-   fw_setenv -c reader-fw_env.config cmdline mem=2816M
-   ```
+```sh
+rkdeveloptool db rk3576_spl_loader_v1.09.108.bin   # RAM only, writes nothing
+rkdeveloptool cs 1                                 # 1 = eMMC (2 = SD, 9 = SPI NOR)
+rkdeveloptool wl 0 recomputer.img                  # whole image (fwup complete), or:
+rkdeveloptool wl 64 idbloader.img                  # just the loader
+rkdeveloptool wl 16384 u-boot.itb
+rkdeveloptool rd                                   # reset
+```
 
-2. Put the module back and boot the board. It must be running firmware
-   built on nerves_system_rock_4d v0.2.3 or later, which carries
-   `rock4d-bootloader` and the v1.13 image; if it is older, upgrade it
-   first (`fwup` over SSH). Then run `rock4d-bootloader update --yes`.
-3. On the board, `fw_setenv cmdline ""` and reboot into the full 6 GB.
+`rl` read-back with this loader is valid only below LBA 65536 (32 MiB):
+beyond it the loader returns 0xCC with success, and a transfer that crosses
+the boundary is filler entirely. Keep read windows well below it (`rl 0
+32768` covers GPT, both loader images and the env). The rootfs and data
+partitions cannot be verified this way.
 
-Serial console for watching the boot: UART0 on the 40-pin header, pin 8
-(TX), pin 10 (RX), pin 6 (GND), 1500000 8N1, no flow control.
+The boot ROM always runs first, so a bad loader write is always recoverable
+this way.
+
+## The loader is never updated by firmware upgrades
+
+`upgrade` and the fwup-ops tasks never write below LBA 32768 except the
+env block: the loader has no A/B copy, so a power cut while it is written
+leaves a board only maskrom recovers. Each rootfs carries the images its
+system release built, at `/usr/share/recomputer/` (with `SHA256SUMS`), and
+`recomputer-bootloader` compares or writes them on request:
+
+```sh
+recomputer-bootloader status        # per image: shipped vs eMMC sha256, match/differ
+                                    # (exit 0 all match, 1 something differs)
+recomputer-bootloader update --yes  # write what differs, verify by O_DIRECT read-back
+```
+
+`update` refuses unless the running rootfs is p3/p4 of the eMMC, the env
+names that slot as active and it is validated. It holds a lock in `/run` so
+two updates cannot interleave. Not yet run on hardware.
