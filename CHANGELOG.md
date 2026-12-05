@@ -14,3 +14,5 @@ Seeded from nerves_system_rock_4d v0.2.5.
   it.
 - Added `memtester`.
 - Documented the measured hardware status and the MaskROM `db` settle wait.
+
+Not yet run on the board: the `eth0` MAC hook and the `bcmdhd` removal.

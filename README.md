@@ -50,7 +50,8 @@ u-boot.itb @ LBA 16384       U-Boot proper + BL31 (FIT)
 env @ 1 MiB (LBA 2048)       first 128 KiB of GPT p1; nerves_init picks the slot
   |
   v
-bootfs, p2 (FAT)             Image.<slot> + dtb.<slot>   (extlinux/ as fallback)
+bootfs, p2 (FAT)             Image.<slot> + <board>.<slot>.dtb   (extlinux/ as fallback)
+                             <board> = rk3576-recomputer-rk3576-module-devkit
   |
   v
 rootfs-a p3 / rootfs-b p4    squashfs, root=PARTUUID=<slot GUID>
@@ -98,7 +99,9 @@ LBA 0        +-------------------------------+
 LBA 64       +-------------------------------+
              | idbloader.img                 |
 LBA 2048     +-------------------------------+  1 MiB
-             | p1 env (128 KiB used)         |
+             | p1 env (128 KiB used of 1 MiB)|
+LBA 4096     +-------------------------------+  2 MiB
+             | unused                        |
 LBA 16384    +-------------------------------+  8 MiB
              | u-boot.itb                    |
 LBA 32768    +-------------------------------+  16 MiB
@@ -116,7 +119,8 @@ LBA 2654208  +-------------------------------+  1296 MiB
 | --- | --- | --- | --- | --- |
 | MBR + GPT | 0 | 0 | 34 sectors | protective MBR + primary GPT |
 | `idbloader.img` | 64 | 32 KiB | up to 992 KiB | DDR init + SPL (raw) |
-| p1 `env` | 2048 | 1 MiB | 1 MiB | Nerves U-Boot env in the first 128 KiB |
+| p1 `env` | 2048 | 1 MiB | 1 MiB | Nerves U-Boot env in the first 128 KiB (LBA 2048-4095) |
+| unused | 4096 | 2 MiB | 6 MiB | LBA 4096-16383 |
 | `u-boot.itb` | 16384 | 8 MiB | up to 8 MiB | U-Boot proper + BL31 (raw) |
 | p2 `bootfs` (FAT) | 32768 | 16 MiB | 256 MiB | `Image.a/b`, per-slot dtbs, `extlinux/` |
 | p3 `rootfs-a` | 557056 | 272 MiB | 512 MiB | squashfs |
@@ -135,16 +139,16 @@ Measured on one board running this system.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Boot | Yes | Mainline U-Boot v2027.01-rc3 `generic-rk3576` + DDR TPL v1.08. Kernel log starts at about 3.8 s; SSH is open about 15 s after reset (5 warm boots: 14.6 to 16.1 s) |
+| Boot | Yes | Mainline U-Boot v2027.01-rc3 `generic-rk3576` + DDR TPL v1.08. Kernel log starts at about 3.8 s; SSH is open about 15 s after reset (5 warm boots: 14.6 to 16.1 s) and about 10 s after power-on by the kernel clock (3 power cycles, 3 clean boots) |
 | A/B OTA | Yes | OTA to the other slot, automatic rollback of an unvalidated slot on the next reboot, a validated slot persisting, and manual revert all pass. The loader areas (LBA 64-2047, 16384-32767) stay byte-identical and a steady-state reboot leaves the env block byte-identical |
 | RAM | Yes | `MemTotal` 8125516 kB. `memtester` is included for checking the DDR init |
 | eMMC | Yes | HS400 enhanced strobe, 200 MHz, 8-bit. The kernel's Rockchip vendor-storage options are off so the kernel cannot write into the loader area |
 | Ethernet | Yes | One GbE: GMAC0 + Realtek RTL8211F (`CONFIG_REALTEK_PHY`). DHCP works. MAC: see below |
-| WiFi (WQ9201S) | Partial | Out-of-tree `wq_wlan` 2.2.3.94 loads from the pre-run hook; `wlan0` and `p2p0` appear after about 7 s and a scan sees a 5 GHz AP. Association is untested. `RegData_0x_4366.bin` firmware lookups fail harmlessly. The Broadcom `bcmdhd` driver is not built |
+| WiFi (WQ9201S) | Yes | Station mode with WPA2-PSK (CCMP, 5 GHz channel 36, -79 dBm: joined and got DHCP in 20 s) and WPA3-SAE on an SAE-only network with management-frame protection required (5 s); SSH over `wlan0` works. AP mode and `p2p0` are untested. Out-of-tree `wq_wlan` 2.2.3.94 loads from the pre-run hook; `wlan0` and `p2p0` appear after about 7 s. `RegData_0x_4366.bin` firmware lookups fail harmlessly. The Broadcom `bcmdhd` driver is not built |
 | Bluetooth | Untested | WQ9201S, H4 over UART4 (`/dev/ttyS4`). The base provides `hci_uart` and the H4 line discipline only; BlueZ and the attach step are a product-layer concern (after `wlan0` exists, since the WiFi driver downloads the BT firmware) |
 | microSD | Untested | Slot on the IO board |
-| RTC (PCF85063) | Partial | Readable and settable; hold-over across power-off untested |
-| EEPROM | Yes | AT24 at `/sys/bus/i2c/devices/2-0050/eeprom`: bytes 0-29 `rk35xx01A0SN` + serial, then at offset 32 the MAC as ASCII `XX:XX:XX:XX:XX:XX` |
+| RTC (PCF85063) | Partial | Readable and settable. The test unit has no backup battery, so the kernel logs "Power loss detected, invalid time" at every cold boot until the clock is set; hold-over across power-off is untested |
+| EEPROM | Yes | AT24 at `/sys/bus/i2c/devices/2-0050/eeprom`: bytes 0-29 `rk35xx01A0SN` + serial, then at offset 32 the MAC as ASCII, e.g. `2C:F7:F1:xx:xx:xx` |
 | Watchdog | Yes | Synopsys DesignWare via `nerves_heart`, 44 s timeout. Applications must complete the heart init handshake or heart reboots the board |
 | Fan | Yes | `pwm-fan`: PWM 255 gives 9662 rpm, 128 gives 5566 rpm, 0 stops it; the thermal governor spins it by itself under load |
 | Thermals | Yes | Idle 30.5 C; 8 cores busy for 2 min 40.7 C with no throttling (big cores stay at 2208 MHz) |
@@ -160,18 +164,19 @@ Measured on one board running this system.
 | Cameras / CSI | Not supported | Camera sensor drivers are not built |
 | RK1820 accelerator | Not supported | No endpoint-mode kernel support or firmware in this system |
 
+Not yet run on the board: the EEPROM MAC hook (see Ethernet MAC) and the `bcmdhd` removal. Both are built; the WiFi results above were measured before them.
+
 ### Ethernet MAC
 
 The kernel's gmac0 has no nvmem cell and vendor storage is off, so the MAC
 would stay U-Boot's `ethaddr`, derived from the SoC's cpuid
-(`ea:54:63:6d:01:af` on the measured board). `/usr/sbin/recomputer-pre-run`
+(a locally administered address such as `ea:54:63:xx:xx:xx`). `/usr/sbin/recomputer-pre-run`
 runs before Erlang starts, reads the 17 ASCII characters at EEPROM offset 32
 and sets them on `eth0` with `ip link set`. The address must be six
 colon-separated hex pairs, not all zero, and not multicast or broadcast. On
 anything else (EEPROM missing, blank or invalid; no `eth0`) it keeps
 U-Boot's address and logs one line to the kernel log. It waits at most one
-second for the EEPROM and `eth0`. Applying the EEPROM address has not yet
-been checked on the board.
+second for the EEPROM and `eth0`.
 
 ### Early hook
 
