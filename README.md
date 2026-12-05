@@ -135,7 +135,10 @@ the `expand-data` task in `ops.fw` (`/usr/share/fwup/ops.fw`) rewrites the
 GPT to the real disk size, writing only LBA 0-33 and the backup GPT at the
 tail, and a product runs it on first boot, then reboots and runs
 `resize2fs /dev/rootdisk0p5`. It refuses a disk without this system's slot
-metadata in the env.
+metadata in the env, or whose `nerves_fw_layout` (recorded by `complete`)
+differs from the layout `ops.fw` was built with. A disk flashed before that
+variable existed, with the stock layout above, needs
+`fw_setenv nerves_fw_layout 2048,32768,557056,1605632,2654208` first.
 
 ## Hardware support
 
