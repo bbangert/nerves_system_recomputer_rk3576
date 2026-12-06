@@ -21,9 +21,8 @@ In the picture: the Maskrom button is the BOOT key held at power-on for the
 MaskROM flash, and the USB Type-C port is the OTG port cabled to the
 flashing host. The 4-pin cooling fan interface is the `pwm-fan` header, and
 the CR2032 holder is the RTC backup battery. The RK1820 card sits in the
-M.2 slot and is not supported; its fan lead goes to the always-on 12 V
-power connector, so that fan runs whenever the board has power and the
-system cannot control it.
+M.2 slot; its 2-pin lead goes to the 12 V power connector and is the card's
+power supply, so the PCIe link needs it plugged in.
 
 ## Which board this is
 
@@ -194,9 +193,9 @@ was validated across a reboot with the loader areas byte-identical.
 | NPU (RKNPU) | Yes | Driver 0.9.8 with librknnrt 2.3.2 (`package/librknnrt`): Rockchip's resnet18 example returns the reference top-5 and runs about 136 inferences per second in a loop (6.96 ms average) |
 | RGA | Yes | RGA2 Pro, librga 1.10.5. A letterbox conversion (NV12 to RGB, BT.601 limited) matches a CPU reference and takes about 2.2 ms against 15.9 ms on the CPU; 500 consecutive jobs gave identical output. Works with buffers from the `system`, `system-uncached` and `rk-dma-heap-cma` dma-heaps and with plain user memory; RGBA resize on the `reserved` dma-heap fails. The base ships no librga |
 | MPP (video codecs) | Yes | Hardware H.264 decode (`h264d_vdpu383`) and H.265 decode (`h265d_vdpu383`) of 720p test clips, 150/150 frames each; hardware H.264 encode (`hal_h264e_vepu510`), 30/30 frames. No MPP userspace is built here; the libraries come from the app's image |
-| PCIe M.2 M-key | No | With the RK1820 accelerator card seated the link does not come up ("PCIe Link Fail, LTSSM is 0x3") |
+| PCIe M.2 M-key | Yes | With the RK1820 card seated and its 2-pin lead plugged into the 12 V power connector, the link comes up Gen2 x1 about 6 s into boot and the card enumerates as `0000:01:00.0 [1d87:182a]`; with the lead unplugged the kernel logs "PCIe Link Fail, LTSSM is 0x3". Only this card was tried; no NVMe SSD was tested |
 | Cameras / CSI | Not supported | Camera sensor drivers are not built |
-| RK1820 accelerator | Not supported | No endpoint-mode kernel support or firmware in this system. The card's fan lead plugs into the always-on 12 V connector, so that fan is not under system control |
+| RK1820 accelerator | Partial | The host driver `pcie-rkep` is built as a module but does not load by itself; `modprobe pcie-rkep` creates `/dev/pcie-rkep-0000:01:00.0`. The card also needs Rockchip's RKNN3 runtime v1.2.0 (card firmware, `pcie_upgrade_tool`, `rknn3_transfer_proxy`, `librknn3_api`), which is not part of this system (Rockchip publishes it without a redistribution licence). Run by hand, firmware push then proxy brought the card to `rknn-smi`: Online, Health OK, RM1820MC0-F, 2560 MB memory; the firmware must be pushed again after every power-on. Until the firmware is loaded the card's fan runs at full speed; afterwards the card's firmware controls it (0 % duty at 25 C, fan stopped). The `pwm-fan` header is unrelated. No inference was run and nothing starts the card at boot |
 
 ### Ethernet MAC
 
