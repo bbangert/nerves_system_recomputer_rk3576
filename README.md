@@ -195,7 +195,7 @@ was validated across a reboot with the loader areas byte-identical.
 | MPP (video codecs) | Yes | Hardware H.264 decode (`h264d_vdpu383`) and H.265 decode (`h265d_vdpu383`) of 720p test clips, 150/150 frames each; hardware H.264 encode (`hal_h264e_vepu510`), 30/30 frames. No MPP userspace is built here; the libraries come from the app's image |
 | PCIe M.2 M-key | Yes | With the RK1820 card seated and its 2-pin lead plugged into the 12 V power connector, the link comes up Gen2 x1 about 6 s into boot and the card enumerates as `0000:01:00.0 [1d87:182a]`; with the lead unplugged the kernel logs "PCIe Link Fail, LTSSM is 0x3". Only this card was tried; no NVMe SSD was tested |
 | Cameras / CSI | Not supported | Camera sensor drivers are not built |
-| RK1820 accelerator | Partial | The host driver `pcie-rkep` is built as a module but does not load by itself; `modprobe pcie-rkep` creates `/dev/pcie-rkep-0000:01:00.0`. The card also needs Rockchip's RKNN3 runtime v1.2.0 (card firmware, `pcie_upgrade_tool`, `rknn3_transfer_proxy`, `librknn3_api`), which is not part of this system (Rockchip publishes it without a redistribution licence). Run by hand, firmware push then proxy brought the card to `rknn-smi`: Online, Health OK, RM1820MC0-F, 2560 MB memory; the firmware must be pushed again after every power-on. Until the firmware is loaded the card's fan runs at full speed; afterwards the card's firmware controls it (0 % duty at 25 C, fan stopped). The `pwm-fan` header is unrelated. No inference was run and nothing starts the card at boot |
+| RK1820 accelerator | Partial | The host driver `pcie-rkep` is built as a module and loads at boot when the card (`1d87:182a`) is present, creating `/dev/pcie-rkep-0000:01:00.0`. The card also needs Rockchip's RKNN3 runtime v1.2.0 (card firmware, `pcie_upgrade_tool`, `rknn3_transfer_proxy`, `librknn3_api`), which is not part of this system (Rockchip publishes it without a redistribution licence). Run by hand, firmware push then proxy brought the card to `rknn-smi`: Online, Health OK, RM1820MC0-F, 2560 MB memory; the firmware must be pushed again after every power-on. Until the firmware is loaded the card's fan runs at full speed; afterwards the card's firmware controls it (0 % duty at 25 C, fan stopped). The `pwm-fan` header is unrelated. No inference was run and nothing starts the card at boot |
 
 ### Ethernet MAC
 
@@ -216,14 +216,19 @@ erlinit honours a single `--pre-run-exec` and waits for it before starting
 Erlang. This system sets it to `/usr/sbin/recomputer-pre-run`, which sets
 the MAC and then calls `/usr/sbin/wq9201s-load` (loads `hci_uart` and
 `wq_wlan`; in the background, because the driver downloads firmware over
-SDIO). A product layer that overrides the hook must call
-`recomputer-pre-run`.
+SDIO), then `/usr/sbin/rk1820-load`, which loads `pcie-rkep` only when PCI
+`1d87:182a` (the RK1820 card) is present; it waits for the card in the
+background for up to 30 s of uptime, because rk-pcie probes in a kernel
+thread and the link can come up after the hook runs.
+A product layer that overrides the hook must call `recomputer-pre-run`.
 
 Kernel: [armbian/linux-rockchip](https://github.com/armbian/linux-rockchip)
 branch `rk-6.1-rkr7.2` (6.1.172), pinned by commit in `nerves_defconfig`.
 The board's device tree is already in that tree; `linux/0001` only enables
-the watchdog node. The configuration is the in-tree `rockchip_linux_defconfig`
-plus `linux/rk3576.config` and `linux/nerves.config`.
+the watchdog node, and `linux/0002` is Rockchip's pcie-rkep reset-locking
+commit, which the RK1820 runtime expects. The configuration is the in-tree
+`rockchip_linux_defconfig` plus `linux/rk3576.config` and
+`linux/nerves.config`.
 
 ## Building
 
