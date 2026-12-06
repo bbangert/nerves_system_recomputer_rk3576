@@ -57,6 +57,8 @@ jobs:
 
       - run: shellcheck post-build.sh post-createfs.sh scripts/*.sh rootfs_overlay/usr/sbin/recomputer-bootloader rootfs_overlay/usr/sbin/recomputer-pre-run rootfs_overlay/usr/sbin/wq9201s-load
 
+      - run: scripts/check-rkep-patch.sh
+
   build:
     # Full Buildroot builds are slow, so only on tags or a manual run.
     needs: check
