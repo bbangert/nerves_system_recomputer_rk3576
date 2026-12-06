@@ -216,14 +216,19 @@ erlinit honours a single `--pre-run-exec` and waits for it before starting
 Erlang. This system sets it to `/usr/sbin/recomputer-pre-run`, which sets
 the MAC and then calls `/usr/sbin/wq9201s-load` (loads `hci_uart` and
 `wq_wlan`; in the background, because the driver downloads firmware over
-SDIO). A product layer that overrides the hook must call
-`recomputer-pre-run`.
+SDIO), then `/usr/sbin/rk1820-load`, which loads `pcie-rkep` only when PCI
+`1d87:182a` (the RK1820 card) is present; it waits for the card in the
+background for up to 30 s of uptime, because rk-pcie probes in a kernel
+thread and the link can come up after the hook runs.
+A product layer that overrides the hook must call `recomputer-pre-run`.
 
 Kernel: [armbian/linux-rockchip](https://github.com/armbian/linux-rockchip)
 branch `rk-6.1-rkr7.2` (6.1.172), pinned by commit in `nerves_defconfig`.
 The board's device tree is already in that tree; `linux/0001` only enables
-the watchdog node. The configuration is the in-tree `rockchip_linux_defconfig`
-plus `linux/rk3576.config` and `linux/nerves.config`.
+the watchdog node, and `linux/0002` is Rockchip's pcie-rkep reset-locking
+commit, which the RK1820 runtime expects. The configuration is the in-tree
+`rockchip_linux_defconfig` plus `linux/rk3576.config` and
+`linux/nerves.config`.
 
 ## Building
 
