@@ -195,7 +195,7 @@ was validated across a reboot with the loader areas byte-identical.
 | MPP (video codecs) | Yes | Hardware H.264 decode (`h264d_vdpu383`) and H.265 decode (`h265d_vdpu383`) of 720p test clips, 150/150 frames each; hardware H.264 encode (`hal_h264e_vepu510`), 30/30 frames. No MPP userspace is built here; the libraries come from the app's image |
 | PCIe M.2 M-key | Yes | With the RK1820 card seated and its 2-pin lead plugged into the 12 V power connector, the link comes up Gen2 x1 about 6 s into boot and the card enumerates as `0000:01:00.0 [1d87:182a]`; with the lead unplugged the kernel logs "PCIe Link Fail, LTSSM is 0x3". Only this card was tried; no NVMe SSD was tested |
 | Cameras / CSI | Not supported | Camera sensor drivers are not built |
-| RK1820 accelerator | Partial | The host driver `pcie-rkep` is built as a module and loads at boot when the card (`1d87:182a`) is present, creating `/dev/pcie-rkep-0000:01:00.0`. The card also needs Rockchip's RKNN3 runtime v1.2.0 (card firmware, `pcie_upgrade_tool`, `rknn3_transfer_proxy`, `librknn3_api`), which is not part of this system (Rockchip publishes it without a redistribution licence). Run by hand, firmware push then proxy brought the card to `rknn-smi`: Online, Health OK, RM1820MC0-F, 2560 MB memory; the firmware must be pushed again after every power-on. Until the firmware is loaded the card's fan runs at full speed; afterwards the card's firmware controls it (0 % duty at 25 C, fan stopped). The `pwm-fan` header is unrelated. No inference was run and nothing starts the card at boot |
+| RK1820 accelerator | Partial | The host driver `pcie-rkep` is built as a module and loads at boot when the card (`1d87:182a`) is present, creating `/dev/pcie-rkep-0000:01:00.0`. The card also needs Rockchip's RKNN3 runtime v1.2.0 (card firmware, `pcie_upgrade_tool`, `rknn3_transfer_proxy`, `librknn3_api`), which is not part of this system (Rockchip publishes it without a redistribution licence). Run by hand, firmware push then proxy brought the card to `rknn-smi`: Online, Health OK, RM1820MC0-F, 2560 MB memory; the firmware must be pushed again after every power-on. Until the firmware is loaded the card's fan runs at full speed; afterwards the card's firmware controls it (0 % duty at 25 C, fan stopped). The `pwm-fan` header is unrelated. Run by hand, the runtime ran inference on the card: MobileNetV2 in 3.1 ms per model run, a YOLOX-s 640 model in 34 ms. Nothing starts the card at boot |
 
 ### Ethernet MAC
 
@@ -241,7 +241,7 @@ mix compile
 
 ### Using in an application
 
-The package is not on Hex; depend on this repository. The `v0.1.0` tag's CI
+The package is not on Hex; depend on this repository. The `v0.1.1` tag's CI
 build attaches the system artifact to the GitHub release, and `mix` fetches
 it through `artifact_sites`. The snippet below sets `compile: true`, which
 builds from source instead (takes a long time cold); drop it to use the
