@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+- Kernel moved from the vendor 6.1 line (`rk-6.1-rkr7.2`, 6.1.172) to the
+  vendor 6.12 line (`armbian/linux-rockchip` `rk-6.12-rkr1.1`, 6.12.81). The
+  NPU (`rknpu` 0.9.8), Mali (`kbase` g29p1), MPP and RGA2 (1.3.13) drivers are
+  the same versions as on 6.1, so the userspace libraries stay paired. Built
+  only; not yet run on a board, and every hardware result in the README was
+  measured on 6.1.
+- `linux/0002` (pcie-rkep reset locking) is dropped: 6.12 carries the fix.
+  `scripts/check-rkep-patch.sh` became `scripts/check-rkep-locking.sh`, which
+  asserts the pinned kernel's `pcie-rkep.c` has the `dev_lock_mutex` locking.
+- `linux/0001` is regenerated for 6.12 and also keeps the GPU rail
+  (`vdd_gpu_s0`) always on, as the 6.1 tree does in the SoM dtsi since 0.1.2;
+  the 6.12 tree lacks it.
+- Device tree: the only difference is the combo PHY, now one usbdp PHY node
+  with `#phy-cells = <1>` instead of separate u3/dp sub-nodes, so USB3 and
+  DisplayPort over the Type-C port need a hardware check.
+- Behaviour changes to check on hardware: `pcie-rkep` now disables L0s on the
+  RK1820 link; the SDHCI controller no longer uses the host software queue
+  (`MMC_HSQ`); the Rockchip scheduler tweak `ROCKCHIP_PERFORMANCE` does not
+  exist in 6.12; `BT_HCIBTUSB` and its helpers are modules instead of built
+  in.
+- Kernel config: the squashfs per-CPU decompressor uses its 6.12 symbol name
+  (`SQUASHFS_COMPILE_DECOMP_MULTI_PERCPU`; the old one was silently dropped),
+  and the newly default-on `ROCKCHIP_RKNPU3` (RK3572 NPU) is disabled.
+
 ## 0.1.2
 
 - nerves_system_br 1.35.3 -> 1.35.5 (Buildroot 2026.08.1 -> 2026.08.2,

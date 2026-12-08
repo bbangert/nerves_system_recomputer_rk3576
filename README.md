@@ -6,7 +6,10 @@ RK3576 Module Dev Kit: Seeed's RK3576 eMMC system-on-module on the
 4x Cortex-A53, Mali-G52 MC3), one Gigabit Ethernet port, WuQi WQ9201S
 WiFi/Bluetooth, HDMI and DisplayPort (Type-C), a microSD slot and an M.2
 M-key slot. It boots from the SoM's eMMC and uses the Rockchip vendor
-kernel and mainline U-Boot.
+kernel and mainline U-Boot. The kernel is the vendor 6.12 line, which has been
+built but not yet run on a board: every result below was measured on the
+vendor 6.1 kernel (`rk-6.1-rkr7.2`), whose NPU, Mali, MPP and RGA driver
+versions 6.12 carries unchanged.
 
 **Status:** boots on hardware. A `complete` image flashed over MaskROM
 booted first try, SSH is up about 15 s after reset, and OTA to the other
@@ -223,10 +226,11 @@ thread and the link can come up after the hook runs.
 A product layer that overrides the hook must call `recomputer-pre-run`.
 
 Kernel: [armbian/linux-rockchip](https://github.com/armbian/linux-rockchip)
-branch `rk-6.1-rkr7.2` (6.1.172), pinned by commit in `nerves_defconfig`.
+branch `rk-6.12-rkr1.1` (6.12.81), pinned by commit in `nerves_defconfig`.
 The board's device tree is already in that tree; `linux/0001` only enables
-the watchdog node, and `linux/0002` is Rockchip's pcie-rkep reset-locking
-commit, which the RK1820 runtime expects. The configuration is the in-tree
+the watchdog node and keeps the GPU rail on. The tree already carries
+Rockchip's pcie-rkep reset-locking commit, which the RK1820 runtime expects;
+`scripts/check-rkep-locking.sh` asserts it is still there. The configuration is the in-tree
 `rockchip_linux_defconfig` plus `linux/rk3576.config` and
 `linux/nerves.config`.
 
