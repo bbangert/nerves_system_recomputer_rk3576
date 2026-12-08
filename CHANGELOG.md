@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- nerves_system_br 1.35.3 -> 1.35.5 (Buildroot 2026.08.1 -> 2026.08.2,
+  Erlang/OTP 29.1.3, fwup 1.17.2). CI and `.tool-versions` use the matching
+  host OTP 29.1.3.
+
 ## 0.1.1
 
 - `pcie-rkep` now loads at boot when the RK1820 card (`1d87:182a`) is
