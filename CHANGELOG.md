@@ -6,10 +6,13 @@
   vendor 6.12 line (`armbian/linux-rockchip` `rk-6.12-rkr1.1`, 6.12.81). The
   NPU (`rknpu` 0.9.8), Mali (`kbase` g29p1), MPP and RGA2 (1.3.13) drivers are
   the same versions as on 6.1, so the userspace libraries stay paired. Every
-  hardware result in the README was measured on 6.1.
-- A trial boot of 6.12 on the board showed the ES8311 card missing and the
-  GPU without devfreq; fixed by new board dts patches, not yet run on
-  hardware:
+  hardware table row in the README was measured on 6.1 unless it says 6.12; the
+  6.12 observations are in "6.12 trial results".
+- A first trial boot of 6.12 showed the ES8311 card missing and the GPU
+  without devfreq. New board dts patches fix them; firmware built from this
+  branch was booted on the board (A/B OTA, validated in about 40 s) and the
+  card registers, GPU devfreq scales 300-900 MHz and the RTC WARNING is
+  gone. Playback/capture quality was not checked:
   - `linux/0002` drops Seeed's GPU OPP override, which strips
     `opp-supported-hw` from every OPP while the table asks for bin matching,
     so all OPPs were rejected (on 6.1 too). With the 6.12 SoC table the GPU
