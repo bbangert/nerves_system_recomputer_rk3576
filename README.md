@@ -6,10 +6,11 @@ RK3576 Module Dev Kit: Seeed's RK3576 eMMC system-on-module on the
 4x Cortex-A53, Mali-G52 MC3), one Gigabit Ethernet port, WuQi WQ9201S
 WiFi/Bluetooth, HDMI and DisplayPort (Type-C), a microSD slot and an M.2
 M-key slot. It boots from the SoM's eMMC and uses the Rockchip vendor
-kernel and mainline U-Boot. The kernel is the vendor 6.12 line, which has been
-built but not yet run on a board: every result below was measured on the
-vendor 6.1 kernel (`rk-6.1-rkr7.2`), whose NPU, Mali, MPP and RGA driver
-versions 6.12 carries unchanged.
+kernel and mainline U-Boot. The kernel is the vendor 6.12 line. A first
+6.12 build was trial-booted on the board and its regressions are fixed by
+`linux/0002`-`0004`, which have not yet been run on hardware; every result
+below was measured on the vendor 6.1 kernel (`rk-6.1-rkr7.2`), whose NPU,
+Mali, MPP and RGA driver versions 6.12 carries unchanged.
 
 **Status:** boots on hardware. A `complete` image flashed over MaskROM
 booted first try, SSH is up about 15 s after reset, and OTA to the other
@@ -178,7 +179,7 @@ was validated across a reboot with the loader areas byte-identical.
 | RAM | Yes | `MemTotal` 8125516 kB. `memtester 1024M 1` passed (all tests ok, about 7 min) with the shipped DDR TPL v1.08. `memtester` is included for checking the DDR init |
 | eMMC | Yes | HS400 enhanced strobe, 200 MHz, 8-bit. The kernel's Rockchip vendor-storage options are off so the kernel cannot write into the loader area |
 | Ethernet | Yes | One GbE: GMAC0 + Realtek RTL8211F (`CONFIG_REALTEK_PHY`). DHCP works. `eth0` takes the EEPROM MAC (the pre-run hook was run on the board; U-Boot's cpuid-derived one before). See Ethernet MAC |
-| WiFi (WQ9201S) | Yes | Station mode with WPA2-PSK (CCMP, 5 GHz channel 36, -79 dBm: joined and got DHCP in 20 s) and WPA3-SAE on an SAE-only network with management-frame protection required (5 s); SSH over `wlan0` works. AP mode and `p2p0` are untested. Out-of-tree `wq_wlan` 2.2.3.94 loads from the pre-run hook; `wlan0` and `p2p0` appear after about 7 s. `RegData_0x_4366.bin` firmware lookups fail harmlessly. The Broadcom `bcmdhd` driver is not built (absent from `lsmod`; only `wq_wlan`, `cfg80211`, `hci_uart` and `btrk` are loaded) |
+| WiFi (WQ9201S) | Yes | Station mode with WPA2-PSK (CCMP, 5 GHz channel 36, -79 dBm: joined and got DHCP in 20 s) and WPA3-SAE on an SAE-only network with management-frame protection required (5 s); SSH over `wlan0` works. AP mode and `p2p0` are untested. Out-of-tree `wq_wlan` 2.2.3.94 loads from the pre-run hook; `wlan0` and `p2p0` appear after about 7 s. `RegData_0x_4366.bin` firmware lookups fail harmlessly. The Broadcom `bcmdhd` driver is not built (absent from `lsmod`; only `wq_wlan`, `cfg80211` and `hci_uart` are loaded, plus Rockchip's `btrk` on 6.1, which 6.12 does not have) |
 | Bluetooth | Yes (with a product layer) | WQ9201S, H4 over UART4 (`/dev/ttyS4`). The base provides `hci_uart` and the H4 line discipline only and ships no BlueZ; BlueZ and the attach step are a product-layer concern (after `wlan0` exists, since the WiFi driver downloads the BT firmware). Measured with BlueZ 5.86 from the nerves_system_vagus product layer, once `wlan0` exists: `btattach -B /dev/ttyS4 -N -P h4 -S 1500000` gives `hci0` (Bus UART) with a real BD address and no HCI errors, and `bluetoothd` discovers LE devices (10 seen in a 10 s scan). With the product layer's supervised attach, Home Assistant sees BLE devices. BlueZ up to at least 5.87 needs upstream commit 12f5eb726c6e (btattach: use cfsetspeed) when built against glibc 2.42 or newer, otherwise `btattach -S` sets a wrong baud rate |
 | microSD | Untested | Slot on the IO board |
 | RTC (PCF85063) | Partial | Readable and settable. The test unit has no backup battery, so the kernel logs "Power loss detected, invalid time" at every cold boot until the clock is set; hold-over across power-off is untested |
@@ -191,8 +192,8 @@ was validated across a reboot with the loader areas byte-identical.
 | HDMI | Untested | Kernel framebuffer console on `tty1`; a KMS application takes the display over |
 | DP / Type-C | Untested | The Type-C port is OTG with DisplayPort alt-mode (AW35615 controller) |
 | USB host | Partial | The hub enumerates; no device tested |
-| Audio (ES8311) | Partial | ALSA cards `es8311`, `hdmi0` and `dp0` are present; playback untested |
-| GPU (Mali-G52 MC3) | Yes | OpenGL ES 3.2 through GBM on `/dev/dri/card0` with no display connected: complete FBO, exact pixel read-back. Kernel driver and userspace DDK are both g29p1. Surfaceless EGL does not work; use GBM on the card node. The OPP table fails to load ("no supported OPPs") so the GPU runs without devfreq; rendering is unaffected |
+| Audio (ES8311) | Partial | ALSA cards `es8311`, `hdmi0` and `dp0` are present; playback untested. On 6.12 the codec is the mainline driver and the card registers only with `linux/0003`; capture needs the `Differential Mux` control on `MIC1P-MIC1N` |
+| GPU (Mali-G52 MC3) | Yes | OpenGL ES 3.2 through GBM on `/dev/dri/card0` with no display connected: complete FBO, exact pixel read-back. Kernel driver and userspace DDK are both g29p1. Surfaceless EGL does not work; use GBM on the card node. On 6.1 the OPP table failed to load ("no supported OPPs") so the GPU ran without devfreq; rendering was unaffected. On 6.12 `linux/0002` lets the SoC OPP table load (300-900 MHz) |
 | NPU (RKNPU) | Yes | Driver 0.9.8 with librknnrt 2.3.2 (`package/librknnrt`): Rockchip's resnet18 example returns the reference top-5 and runs about 136 inferences per second in a loop (6.96 ms average) |
 | RGA | Yes | RGA2 Pro, librga 1.10.5. A letterbox conversion (NV12 to RGB, BT.601 limited) matches a CPU reference and takes about 2.2 ms against 15.9 ms on the CPU; 500 consecutive jobs gave identical output. Works with buffers from the `system`, `system-uncached` and `rk-dma-heap-cma` dma-heaps and with plain user memory; RGBA resize on the `reserved` dma-heap fails. The base ships no librga |
 | MPP (video codecs) | Yes | Hardware H.264 decode (`h264d_vdpu383`) and H.265 decode (`h265d_vdpu383`) of 720p test clips, 150/150 frames each; hardware H.264 encode (`hal_h264e_vepu510`), 30/30 frames. No MPP userspace is built here; the libraries come from the app's image |
@@ -227,12 +228,25 @@ A product layer that overrides the hook must call `recomputer-pre-run`.
 
 Kernel: [armbian/linux-rockchip](https://github.com/armbian/linux-rockchip)
 branch `rk-6.12-rkr1.1` (6.12.81), pinned by commit in `nerves_defconfig`.
-The board's device tree is already in that tree; `linux/0001` only enables
-the watchdog node and keeps the GPU rail on. The tree already carries
+The board's device tree is already in that tree. `linux/0001` enables the
+watchdog node and keeps the GPU rail on; `linux/0002` drops Seeed's GPU OPP
+override, which strips the OPPs' `opp-supported-hw` masks so every OPP is
+rejected; `linux/0003` points the ES8311 card's routes at the mainline
+codec's pins; `linux/0004` drops `wakeup-source` from the RTC, whose driver
+arms its wake IRQ itself (with the property the second attach WARNs at every
+boot). The tree already carries
 Rockchip's pcie-rkep reset-locking commit, which the RK1820 runtime expects;
 `scripts/check-rkep-locking.sh` asserts it is still there. The configuration is the in-tree
 `rockchip_linux_defconfig` plus `linux/rk3576.config` and
 `linux/nerves.config`.
+
+Expected 6.12 boot-log errors, none a fault: `optee` "api uid mismatch" (the
+loader carries no OP-TEE, only BL31); `mpp_rkvenc2` "failed to init opp info"
+(the SoC dtsi gives the encoder no OPP table, so it runs at its fixed clock);
+`rockchip-dmc` "failed to add opp table" (the SoC DMC table lacks
+`rockchip,supported-hw`, so DDR stays at the loader's rate, as on 6.1);
+`rockchip-cpufreq` "failed to get cpu0 clk" (a probe deferral; it binds once
+the SCMI clocks are up).
 
 ## Building
 

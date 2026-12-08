@@ -5,10 +5,27 @@
 - Kernel moved from the vendor 6.1 line (`rk-6.1-rkr7.2`, 6.1.172) to the
   vendor 6.12 line (`armbian/linux-rockchip` `rk-6.12-rkr1.1`, 6.12.81). The
   NPU (`rknpu` 0.9.8), Mali (`kbase` g29p1), MPP and RGA2 (1.3.13) drivers are
-  the same versions as on 6.1, so the userspace libraries stay paired. Built
-  only; not yet run on a board, and every hardware result in the README was
-  measured on 6.1.
-- `linux/0002` (pcie-rkep reset locking) is dropped: 6.12 carries the fix.
+  the same versions as on 6.1, so the userspace libraries stay paired. Every
+  hardware result in the README was measured on 6.1.
+- A trial boot of 6.12 on the board showed the ES8311 card missing and the
+  GPU without devfreq; fixed by new board dts patches, not yet run on
+  hardware:
+  - `linux/0002` drops Seeed's GPU OPP override, which strips
+    `opp-supported-hw` from every OPP while the table asks for bin matching,
+    so all OPPs were rejected (on 6.1 too). With the 6.12 SoC table the GPU
+    scales 300-900 MHz, as on the ROCK 4D.
+  - `linux/0003`: 6.12 builds the mainline ES8311 codec driver, whose pins
+    are `OUT` and `MIC1`; the old `DIFFERENTIAL OUT`/`AMIC` routes failed
+    and the card did not register.
+  - `linux/0004` drops `wakeup-source` from the PCF85063 RTC, which made the
+    i2c core and the driver both attach the wake IRQ and WARN at every boot
+    (on 6.1 too).
+- Expected 6.12 boot-log errors: OP-TEE "api uid mismatch" (no BL32 in the
+  loader), video encoder and DMC "failed to add opp table" (no usable OPP
+  table in the SoC dtsi), all three failing on 6.1 as well; and
+  "failed to get cpu0 clk", a cpufreq probe deferral until SCMI is up.
+- The old `linux/0002` (pcie-rkep reset locking) is dropped: 6.12 carries
+  the fix.
   `scripts/check-rkep-patch.sh` became `scripts/check-rkep-locking.sh`, which
   asserts the pinned kernel's `pcie-rkep.c` has the `dev_lock_mutex` locking.
 - `linux/0001` is regenerated for 6.12 and also keeps the GPU rail
