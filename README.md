@@ -285,7 +285,7 @@ mix compile
 
 ### Using in an application
 
-The package is not on Hex; depend on this repository. The `v0.1.2` tag's CI
+The package is not on Hex; depend on this repository. The `v0.2.0` tag's CI
 build attaches the system artifact to the GitHub release, and `mix` fetches
 it through `artifact_sites`. The snippet below sets `compile: true`, which
 builds from source instead (takes a long time cold); drop it to use the
