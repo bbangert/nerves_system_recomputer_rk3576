@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.0
+
+- nerves_system_br 1.35.5 -> 1.36.1 (Buildroot 2026.08.2 -> 2026.11,
+  Erlang/OTP 29.1.3 -> 29.2). CI and `.tool-versions` use the matching host
+  OTP 29.2 and Elixir 1.20.5. The kernel, U-Boot and bootloader pins and the
+  partition layout are unchanged.
+- Checked against the Buildroot 2026.11 sources, not built: every
+  `nerves_defconfig` symbol still exists and keeps its value (none is
+  legacy), so the U-Boot, binman and rkbin options need no change; the Nerves
+  patch set applies; this system carries no Buildroot package patches.
+  Buildroot's `libopenssl` goes back from 3.6.5 to 3.5.10, host and target.
+- librknnrt 2.3.2 -> 2.5.0. The RKNPU driver stays 0.9.8, which is what the
+  2.5.0 documentation recommends (2.3.2 recommended 0.9.2). `rknn_api.h`
+  gains `rknn_init_extend.user_key` (an 8-byte-larger struct) and three
+  encryption error codes, so application code that calls `rknn_init` with
+  `rknn_init_extend` must be rebuilt against it and zero the struct. Rockchip
+  asks for the toolkit and runtime to be updated together; whether models
+  converted with 2.3.x still load was not checked. Same library dependencies
+  and glibc symbol version (2.17) as 2.3.2.
+- Not moved: the WQ9201S driver pin is already the tip of Seeed's
+  `deb_source` branch, and libmali g29p1 is already the newest G52 blob in
+  `libmali-next`.
+
 ## 0.2.0
 
 - Kernel moved from the vendor 6.1 line (`rk-6.1-rkr7.2`, 6.1.172) to the
