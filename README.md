@@ -72,13 +72,13 @@ bootfs, p2 (FAT)             Image.<slot> + <board>.<slot>.dtb   (extlinux/ as f
 rootfs-a p3 / rootfs-b p4    squashfs, root=PARTUUID=<slot GUID>
 ```
 
-- **U-Boot** is mainline v2027.01-rc3 built by Buildroot from
+- **U-Boot** is mainline v2027.01-rc5 built by Buildroot from
   `generic-rk3576_defconfig` plus `uboot/emmc.fragment`. There is no
   board-specific U-Boot support for this SoM; the generic RK3576 target
   boots it.
 - **rkbin blobs** (committed under `uboot/rkbin/`, packed by binman): DDR
   init `rk3576_ddr_lp4_2112MHz_lp5_2736MHz_v1.08.bin` (the build the
-  factory loader carries) and BL31 `rk3576_bl31_v1.24.elf`. Provenance and
+  factory loader carries) and BL31 `rk3576_bl31_v1.25.elf`. Provenance and
   hashes: `uboot/rkbin/README.md`.
 - **Loader offsets** (512-byte sectors): `idbloader.img` at sector 64 and
   `u-boot.itb` at sector 16384, both raw and outside every partition.

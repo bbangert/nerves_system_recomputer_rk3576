@@ -12,6 +12,14 @@
   tree's common dtsi. `linux/0002` now removes the GPU OPP override from
   `rk3576-recomputer-common.dtsi`, where the tree moved it. `linux/0004` is
   re-based onto the new file layout.
+- U-Boot v2027.01-rc3 -> v2027.01-rc5 (v2027.01 is not released yet) and
+  rkbin BL31 v1.24 -> v1.25. Nothing under RK3576, Rockchip or binman changed
+  between rc3 and rc5 (the generic-rk3576 defconfig and `rk3576_common.h`
+  are identical), and `uboot/emmc.fragment` needs no change. The DDR TPL
+  stays v1.08.
+- Only a fresh flash (the fwup `complete` task, MaskROM or
+  `recomputer-bootloader update`) writes U-Boot and BL31; an OTA does not.
+  The rebuilt images have not been booted.
 - Not built or booted: the build runs in CI, and the new kernel and
   dtb have not run on a board.
 
