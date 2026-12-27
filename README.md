@@ -193,7 +193,7 @@ was validated across a reboot with the loader areas byte-identical.
 | HDMI | Untested | Kernel framebuffer console on `tty1`; a KMS application takes the display over |
 | DP / Type-C | Untested | The Type-C port is OTG with DisplayPort alt-mode (AW35615 controller) |
 | USB host | Partial | The hub enumerates; no device tested |
-| Audio (ES8311) | Partial | ALSA cards `es8311`, `hdmi0` and `dp0` are present; playback untested. On 6.12 the codec is the mainline driver and the card registers only with `linux/0003`: `rockchip-es8311` is card 0 with `pcmC0D0c` and `pcmC0D0p`, and dmesg has no "Failed to register card" or "Failed to add route". Playback and capture quality and gains were not checked; the mainline driver ignores Seeed's gain and volume DT properties. Capture needs the `Differential Mux` control on `MIC1P-MIC1N` |
+| Audio (ES8311) | Partial | ALSA cards `es8311`, `hdmi0` and `dp0` are present; playback untested. On 6.12 the codec is the mainline driver and the tree's own routes register the card (armbian `10e4a7539b`; this repo's former `linux/0003` is gone): `rockchip-es8311` is card 0 with `pcmC0D0c` and `pcmC0D0p`, and dmesg has no "Failed to register card" or "Failed to add route". Playback and capture quality and gains were not checked. Measured on the earlier pin (996d7248), the mainline driver ignored Seeed's gain and volume DT properties and capture needed the `Differential Mux` control on `MIC1P-MIC1N`; the current pin's driver (armbian `f594551be8`) restores the vendor reset, the `Mic1p-Mic1n` default, the volume properties and the capture high-pass filter, which has not been exercised on this board |
 | GPU (Mali-G52 MC3) | Yes | OpenGL ES 3.2 through GBM on `/dev/dri/card0` with no display connected: complete FBO, exact pixel read-back. Kernel driver and userspace DDK are both g29p1. Surfaceless EGL does not work; use GBM on the card node. On 6.1 the OPP table failed to load ("no supported OPPs") so the GPU ran without devfreq; rendering was unaffected. On 6.12 `linux/0002` lets the SoC OPP table load: devfreq is present with `simple_ondemand`, 300-900 MHz in 100 MHz steps, and no `opp-supported-hw` errors |
 | NPU (RKNPU) | Yes | Driver 0.9.8 with librknnrt 2.3.2, which was measured on 0.2.0; `package/librknnrt` now pins 2.5.0, which is built and ships on 0.3.0 but whose `rknn_init` and inference have not been run on the board: Rockchip's resnet18 example returns the reference top-5 and runs about 136 inferences per second in a loop (6.96 ms average) |
 | RGA | Yes | RGA2 Pro, librga 1.10.5. A letterbox conversion (NV12 to RGB, BT.601 limited) matches a CPU reference and takes about 2.2 ms against 15.9 ms on the CPU; 500 consecutive jobs gave identical output. Works with buffers from the `system`, `system-uncached` and `rk-dma-heap-cma` dma-heaps and with plain user memory; RGBA resize on the `reserved` dma-heap fails. The base ships no librga |
@@ -230,10 +230,10 @@ A product layer that overrides the hook must call `recomputer-pre-run`.
 Kernel: [armbian/linux-rockchip](https://github.com/armbian/linux-rockchip)
 branch `rk-6.12-rkr1.1` (6.12.81), pinned by commit in `nerves_defconfig`.
 The board's device tree is already in that tree. `linux/0001` enables the
-watchdog node and keeps the GPU rail on; `linux/0002` drops Seeed's GPU OPP
-override, which strips the OPPs' `opp-supported-hw` masks so every OPP is
-rejected; `linux/0003` points the ES8311 card's routes at the mainline
-codec's pins; `linux/0004` drops `wakeup-source` from the RTC, whose driver
+watchdog node; `linux/0002` drops the GPU OPP override in the Seeed common
+dtsi, which strips the OPPs' `opp-supported-hw` masks so every OPP is
+rejected by the vendor Mali driver (Seeed's tree rebuilds the table that way
+for Panfrost); `linux/0004` drops `wakeup-source` from the RTC, whose driver
 arms its wake IRQ itself (with the property the second attach WARNs at every
 boot). The tree already carries
 Rockchip's pcie-rkep reset-locking commit, which the RK1820 runtime expects;
