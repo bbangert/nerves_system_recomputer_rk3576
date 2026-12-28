@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
 - Linux: armbian/linux-rockchip `rk-6.12-rkr1.1` 996d7248 (2026-11-11) ->
   5997adef (2026-12-25), still 6.12.81. 55 commits, mostly a reComputer dtsi
@@ -20,8 +20,10 @@
 - Only a fresh flash (the fwup `complete` task, MaskROM or
   `recomputer-bootloader update`) writes U-Boot and BL31; an OTA does not.
   The rebuilt images have not been booted.
-- Not built or booted: the build runs in CI, and the new kernel and
-  dtb have not run on a board.
+- Built in CI (a full Buildroot build) but not booted: the new kernel and
+  dtb have not run on a board. The carried device-tree patches were reworked
+  for the upstream device-tree reorganisation and are compiled, not run on
+  hardware.
 
 ## 0.3.0
 
