@@ -37,10 +37,11 @@
   DRM, PCI, USB, hwmon, Bluetooth, loaded modules) and the kernel log were
   compared: the ES8311 sound card (card 0, playback and capture PCMs), the
   HDMI and DP sound cards, NPU/GPU/VOP devfreq, the PCF85063 RTC, the
-  watchdog, Ethernet, Bluetooth hci0 and the wlan0 device are present and
-  working, and the RK1820 PCIe card (1d87:182a) enumerated, took its
-  firmware and reported Online. There are no new kernel-log error lines.
-- Not tested: onboard WiFi association (wlan0 exists, but the board is on
+  watchdog, Ethernet, Bluetooth hci0 and the wlan0 device are present,
+  and the RK1820 PCIe card (1d87:182a) enumerated, took its firmware and
+  reported Online. There are no new kernel-log error lines.
+- Not tested: audio playback or capture (the sound cards and PCMs
+  enumerate), onboard WiFi association (wlan0 exists, but the board is on
   Ethernet) and a fresh flash.
 - Visible on the board, from the upstream device-tree reorganisation:
   - The camera pipeline (rkcif, rkisp, rkvpss, MIPI CSI) is no longer in the
