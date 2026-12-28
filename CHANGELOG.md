@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- Linux: armbian/linux-rockchip `rk-6.12-rkr1.1` 996d7248 (2026-11-11) ->
+  5997adef (2026-12-25), still 6.12.81. 55 commits, mostly a reComputer dtsi
+  reorganisation (new `rk3576-recomputer-common.dtsi`), plus an ES8311 codec
+  fix, an HDMI/VOP2 colour-format fix and camera/panel drivers this system
+  does not use.
+- `linux/0003` (ES8311 routes) is dropped: the tree now carries the same
+  routes. `linux/0001` loses its `vdd_gpu_s0` always-on node, now in the
+  tree's common dtsi. `linux/0002` now removes the GPU OPP override from
+  `rk3576-recomputer-common.dtsi`, where the tree moved it. `linux/0004` is
+  re-based onto the new file layout.
+- U-Boot v2027.01-rc3 -> v2027.01-rc5 (v2027.01 is not released yet) and
+  rkbin BL31 v1.24 -> v1.25. Nothing under RK3576, Rockchip or binman changed
+  between rc3 and rc5 (the generic-rk3576 defconfig and `rk3576_common.h`
+  are identical), and `uboot/emmc.fragment` needs no change. The DDR TPL
+  stays v1.08.
+- Only a fresh flash (the fwup `complete` task, MaskROM or
+  `recomputer-bootloader update`) writes U-Boot and BL31; an OTA does not.
+  The rebuilt images have not been booted.
+- Not built or booted: the build runs in CI, and the new kernel and
+  dtb have not run on a board.
+
 ## 0.3.0
 
 - nerves_system_br 1.35.5 -> 1.36.1 (Buildroot 2026.08.2 -> 2026.11,
